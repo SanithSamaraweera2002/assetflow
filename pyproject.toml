@@ -1,0 +1,126 @@
+[project]
+name = "assetflow"
+version = "0.1.0"
+description = "IT asset and service request management API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165.2",
+    "uvicorn[standard]>=0.55.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.10",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "asyncpg>=0.32.0",
+    "redis>=8.2.0",
+    "structlog>=26.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.0",
+    "hypothesis>=6.170",
+    "httpx>=0.29.0",
+    "asgi-lifespan>=2.1",
+    "testcontainers[postgres,redis]>=4.15.0",
+    "ruff>=0.17.6",
+    "mypy>=2.4.1",
+    "import-linter>=2.17",
+    "bandit>=1.9.4",
+    "pip-audit>=2.10.1",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/assetflow"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "S", "ASYNC", "SIM", "RUF", "C4", "PT", "TID", "T20", "PL", "N"]
+ignore = ["PLR2004", "PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "PLR0915"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+warn_unreachable = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-ra --strict-markers --strict-config"
+markers = ["integration: needs Docker (Testcontainers)"]
+
+[tool.coverage.run]
+source = ["src/assetflow"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+
+[tool.importlinter]
+root_package = "assetflow"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "platform (shared kernel) knows nothing about business modules or the API layer"
+type = "forbidden"
+source_modules = ["assetflow.platform"]
+forbidden_modules = ["assetflow.modules", "assetflow.api"]
+
+[[tool.importlinter.contracts]]
+name = "business modules do not depend on the API layer"
+type = "forbidden"
+source_modules = ["assetflow.modules"]
+forbidden_modules = ["assetflow.api"]
+
+[[tool.importlinter.contracts]]
+name = "business modules are independent except through declared public interfaces"
+type = "independence"
+unmatched_ignore_imports_alerting = "none"  # allowed edges are declared before the code exists
+modules = [
+    "assetflow.modules.identity",
+    "assetflow.modules.assets",
+    "assetflow.modules.tickets",
+    "assetflow.modules.sla",
+    "assetflow.modules.triage",
+    "assetflow.modules.reporting",
+    "assetflow.modules.audit",
+]
+ignore_imports = [
+    "assetflow.modules.tickets.** -> assetflow.modules.sla.api",
+    "assetflow.modules.tickets.** -> assetflow.modules.identity.api",
+    "assetflow.modules.assets.** -> assetflow.modules.identity.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "vendor clients are reached through platform adapters, not from business modules"
+type = "forbidden"
+source_modules = ["assetflow.modules"]
+forbidden_modules = ["redis"]
