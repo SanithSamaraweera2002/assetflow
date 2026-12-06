@@ -9,6 +9,7 @@ import { DescriptionList } from "@/components/field";
 import { ReasonDialog } from "@/components/reason-dialog";
 import { ErrorState } from "@/components/states";
 import { StatusBadge } from "@/components/status-badge";
+import { TriagePanel } from "@/components/triage-panel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -453,6 +454,7 @@ export function TicketDetailPage() {
               <SlaClocks clocks={t.sla} />
             </CardContent>
           </Card>
+          {staff && !closed && <TriagePanel t={t} />}
           <Attachments ticketId={t.id} closed={closed} />
           <Timeline ticketId={t.id} />
         </div>

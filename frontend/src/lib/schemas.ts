@@ -207,3 +207,19 @@ export const utilisationRow = z.object({
   available: z.number(),
   utilisation: z.number(),
 });
+
+export const suggestion = z.object({
+  id: z.string(),
+  ticket_id: z.string(),
+  category: z.enum(categories),
+  priority: z.enum(priorities),
+  assignee_id: z.string().nullable(),
+  confidence: z.number(),
+  rationale: z.string(),
+  source: z.enum(["llm", "rules", "rules_fallback"]),
+  fallback_reason: z.string().nullable(),
+  status: z.enum(["pending", "accepted", "rejected"]),
+  created_at: ts,
+  decided_at: ts.nullable(),
+});
+export type Suggestion = z.infer<typeof suggestion>;

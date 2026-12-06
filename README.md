@@ -15,7 +15,7 @@ An IT asset and service-request management API. Organisations track hardware and
 | Service requests (tickets): state machine, comments, attachment metadata, business-hours SLAs | Done |
 | Background worker: transactional outbox, retrying consumers, in-app notifications | Done |
 | Reports (asset counts, utilisation, warranty forecast, depreciation, ticket volume, SLA, MTTR) | Done |
-| LLM-assisted ticket triage with guardrails and a rules fallback | Planned |
+| Ticket triage suggestions (Gemini or keyword rules) with guardrails | Done |
 | Web dashboard (React): tickets, assets, users, reports, SLA settings, audit log, notifications | Done |
 
 ## Features
@@ -27,6 +27,7 @@ An IT asset and service-request management API. Organisations track hardware and
 - **Safe writes:** `ETag`/`If-Match` optimistic concurrency, `Idempotency-Key` on create and state-changing commands, keyset pagination with signed cursors.
 - **Audit trail:** append-only, per-tenant SHA-256 hash chain written by the database in the same transaction as the change; `GET /api/v1/audit/verify` recomputes the chain independently and reports the first broken entry.
 - **Service requests:** `new → triaged → in_progress ⇄ waiting → resolved → closed`, enforced in the domain code, the API and the database. Requesters raise and follow their own tickets, answer questions, reopen or accept a fix; staff triage and work them. Internal comments are never shown to requesters.
+- **Triage suggestions:** when a ticket is created, the worker proposes a category, priority and assignee. By default a keyword classifier does this; set `AF_TRIAGE_PROVIDER=gemini` and `AF_GEMINI_API_KEY` to use Gemini instead. Contact details are redacted before text leaves the process, the model has no tools, its answer must pass strict validation (assignee must be one the code offered, minimum confidence), and any failure falls back to the rules. Staff apply or dismiss the suggestion; nothing changes a ticket on its own. Use synthetic data only on the free tier.
 - **SLAs:** per-priority response and resolution targets counted in business hours (tenant calendar, time zone, holidays). Clocks pause while a ticket is `waiting`, resume on reopen, and rescale when the priority changes. A worker sweep records breaches.
 - **Events and notifications:** state changes write to a transactional outbox in the same transaction; a worker relays them through a Postgres-backed queue (Procrastinate) to idempotent consumers, with jittered exponential retries. Users get in-app notifications.
 - **Reports:** asset counts by type and state, utilisation, warranty forecast by month, straight-line depreciation (admin and auditor only), ticket volume, SLA breach rates and mean time to resolve. Tenant-scoped, with `ETag` caching.
@@ -125,7 +126,7 @@ A modular monolith: one deployable, with module boundaries enforced in CI by imp
 ```
 src/assetflow/
   platform/    shared kernel: config, database, unit of work, policy, pagination, rate limiting
-  modules/     identity · assets · audit · tickets · sla · notifications · reporting  (triage to come)
+  modules/     identity · assets · audit · tickets · sla · notifications · reporting · triage
   worker.py    outbox relay, event consumers, SLA sweep (python -m assetflow.cli worker)
   api/         HTTP layer: routers, schemas, error mapping
 frontend/      React single-page app (Vite, Tailwind, Radix-based components, TanStack Query)

@@ -32,3 +32,14 @@ Provider swap is a config change; CI never needs a key; failure of the LLM never
 - Whether the free Gemini model supports **tools and a response schema in the same request** must be verified in the LLM slice; if not, the pipeline uses two calls (tool loop, then structured finalisation), costing latency and tokens. The design above works either way.
 - Small free quotas limit live eval runs; hence replay-based CI.
 - Rules fallback is less accurate; its accuracy is reported alongside the LLM's so the value of the LLM is measured, not assumed.
+
+## Implementation status
+
+Built as designed, with these deliberate differences:
+- **No function calling.** The model gets no tools at all. The allowed assignees are computed in code (active technicians with their open-ticket counts) and listed in the prompt; the validator rejects any id not in that list. One request per ticket, a smaller attack surface, and it works on the free tier.
+- **Structured output** uses Gemini's `responseSchema` plus strict Pydantic re-validation (`extra="forbid"`).
+- **Suggestions are never auto-applied.** Every suggestion is `pending` until staff accept (applied through the normal ticket update, so audit and SLA rules apply) or reject it. Critical priority therefore always needs a person.
+- **Redaction** covers emails, phone numbers, IPv4 and MAC addresses, and labelled serial numbers. Names from the user directory are not redacted yet.
+- **Resilience:** timeout, retries with backoff on 429/5xx, a minimum interval between calls (default 4 s, under the free-tier rate), and a circuit breaker (3 failures, 60 s). Any provider error or guardrail violation falls back to the keyword rules and records why (`fallback_reason`). Token counts and latency are stored per suggestion.
+- **Evaluation:** `scripts/triage_eval.py` scores the rules (and Gemini with `--live`) on 40 synthetic labelled tickets. The set was written alongside the rules, so the rules' high score (category 95%, priority 92.5%) is optimistic; the set is small and has no injection or PII cases. CI replays no recorded model outputs; the model path is tested with a scripted provider and a mocked HTTP transport.
+- Triage runs in the worker after the `ticket.created` event, never on the request path; it is idempotent per event and skips tickets a person has already triaged.
