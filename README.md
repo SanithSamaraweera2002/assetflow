@@ -1,39 +1,126 @@
 # AssetFlow
 
-IT asset and service-request management API: FastAPI, async SQLAlchemy, PostgreSQL 18, Redis 8.
+An IT asset and service-request management API. Organisations track hardware and licences through their lifecycle, assign them to people, and keep a tamper-evident record of every change. Tenants are isolated from each other by the database itself.
 
-Status: **Slice 2 (identity and auth)**. Design documents are in [docs/](docs/); start with [docs/01-architecture-overview.md](docs/01-architecture-overview.md).
+**Stack:** Python 3.14 · FastAPI · SQLAlchemy 2 (async) · PostgreSQL 18 · Redis 8 · Docker
 
-## Quickstart (local)
+## Status
 
-Prerequisites: Docker, [uv](https://docs.astral.sh/uv/).
+| Area | State |
+|---|---|
+| Identity and access (login, refresh rotation, roles, user management) | Done |
+| Multi-tenancy with PostgreSQL row-level security | Done |
+| Assets: lifecycle state machine, assignment history, optimistic concurrency, idempotent writes | Done |
+| Hash-chained audit log with a verification endpoint | Done |
+| Service requests (tickets) with business-hours SLAs | Planned |
+| Reports (asset counts, utilisation, warranty forecast, depreciation, SLA) | Planned |
+| LLM-assisted ticket triage with guardrails and a rules fallback | Planned |
+| Web dashboard (React) | Planned |
 
-```powershell
-copy .env.example .env      # then fill in the generated secrets (see comments inside)
-docker compose up -d --wait # Postgres on :55432, Redis on :56379
+## Features
+
+- **Roles:** `admin`, `technician`, `requester`, `auditor`, enforced from one policy table. Requesters only see assets they currently hold.
+- **Authentication:** Argon2id passwords, short-lived EdDSA-signed access tokens (with a JWKS endpoint for key rotation), and rotating refresh tokens in an HttpOnly cookie. Re-using an old refresh token revokes the whole session family.
+- **Tenant isolation:** every tenant table has forced row-level security. The API connects as a restricted database role that cannot bypass it, and refuses to start otherwise.
+- **Asset lifecycle:** `procured → in_stock ⇄ assigned`, `in_repair`, `retired → disposed`. The rules are enforced in the domain code, the API, and the database (triggers and constraints), with a test that keeps the Python and SQL copies identical.
+- **Safe writes:** `ETag`/`If-Match` optimistic concurrency, `Idempotency-Key` on create and state-changing commands, keyset pagination with signed cursors.
+- **Audit trail:** append-only, per-tenant SHA-256 hash chain written by the database in the same transaction as the change; `GET /api/v1/audit/verify` recomputes the chain independently and reports the first broken entry.
+- **Operations:** structured JSON logs, request IDs, RFC 9457 problem responses, rate limiting (Redis), health and readiness probes, security headers.
+
+## Quick start
+
+Prerequisites: [Docker](https://docs.docker.com/get-docker/) and [uv](https://docs.astral.sh/uv/).
+
+1. Create your environment file and fill in the generated values (every `<generate>` placeholder):
+
+   ```bash
+   cp .env.example .env
+   python -c "import secrets;print(secrets.token_urlsafe(24))"   # run once per secret
+   ```
+
+   The JWT signing key is an Ed25519 key in PEM form, on one line with `\n` escapes:
+
+   ```bash
+   uv run python -c "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K; from cryptography.hazmat.primitives import serialization as s; print(K.generate().private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()).decode().strip().replace(chr(10), '\\n'))"
+   ```
+
+2. Start everything (Postgres on `:55432`, Redis on `:56379`, a one-shot migration job, then the API on `:8000`):
+
+   ```bash
+   docker compose --profile app up -d --build --wait
+   ```
+
+3. Create a tenant and its first admin:
+
+   ```bash
+   export AF_ADMIN_PASSWORD='choose-a-long-password'
+   docker compose --profile app run --rm --no-deps -e AF_ADMIN_PASSWORD migrate \
+     python -m assetflow.cli tenant-create --slug acme --name "Acme Corp" --admin-email admin@acme.test
+   ```
+
+4. Log in and call the API:
+
+   ```bash
+   curl -s -X POST http://localhost:8000/api/v1/auth/login \
+     -H 'Content-Type: application/json' -H 'X-AF-CSRF: 1' \
+     -d '{"tenant":"acme","email":"admin@acme.test","password":"choose-a-long-password"}'
+   ```
+
+   Interactive API docs: <http://localhost:8000/api/v1/docs> · readiness: <http://localhost:8000/health/ready>
+
+### Running the API from source
+
+```bash
+docker compose up -d --wait      # only Postgres and Redis
 uv sync
-uv run uvicorn assetflow.main:create_app --factory --port 8000 --no-access-log --log-config config/uvicorn_logging.json
+uv run python -m assetflow.cli db-prepare
+uv run uvicorn assetflow.main:create_app --factory --port 8000
 ```
 
-Then open <http://localhost:8000/health/ready> and <http://localhost:8000/api/v1/docs>.
+## A short tour of the API
 
-Full stack in containers (one-shot `migrate` job with owner credentials, then the API as the restricted `assetflow_app` role):
+All routes are under `/api/v1`. State changes are commands on sub-resources, never a PATCH of `state`.
 
-```powershell
-docker compose --profile app up -d --build --wait
-$env:AF_ADMIN_PASSWORD = '<choose a password>'
-docker compose --profile app run --rm --no-deps -e AF_ADMIN_PASSWORD migrate python -m assetflow.cli tenant-create --slug acme --name Acme --admin-email admin@acme.test
+| Resource | Endpoints |
+|---|---|
+| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/jwks` |
+| Users | `GET/POST /users`, `GET/PATCH /users/{id}`, `GET /me` |
+| Assets | `GET/POST /assets`, `GET/PATCH /assets/{id}`, `GET /assets/{id}/history` |
+| Lifecycle | `POST /assets/{id}/transitions`, `POST /assets/{id}/assignments`, `POST /assets/{id}/assignments/current/return`, `GET /assets/{id}/assignments`, `GET /me/assets` |
+| Audit | `GET /audit`, `GET /audit/verify` |
+
+Mutating asset requests need `If-Match: "v<version>"` (the `ETag` from the last read). Add `Idempotency-Key: <uuid>` to retry safely.
+
+## Architecture
+
+A modular monolith: one deployable, with module boundaries enforced in CI by import-linter.
+
+```
+src/assetflow/
+  platform/    shared kernel: config, database, unit of work, policy, pagination, rate limiting
+  modules/     identity · assets · audit  (tickets, sla, triage, reporting to come)
+  api/         HTTP layer: routers, schemas, error mapping
+  migrations/  Alembic revisions (raw SQL for RLS, triggers, constraints)
 ```
 
-Log in with `POST /api/v1/auth/login` (JSON `tenant`, `email`, `password`; header `X-AF-CSRF: 1`). Without Docker for the app, run `uv run python -m assetflow.cli db-prepare` first.
+Read more in [docs/](docs/): start with the [architecture overview](docs/01-architecture-overview.md), then the [decision records](docs/02-adr/README.md), [data model](docs/04-data-model.md), [API design](docs/05-api-design.md) and [security threat model](docs/06-security-threat-model.md).
 
-## Checks
+## Development
 
-```powershell
-uv run ruff check . ; uv run ruff format --check .
-uv run mypy
-uv run lint-imports
-uv run pytest --cov
+```bash
+uv sync
+uv run ruff check . && uv run ruff format --check .
+uv run mypy                # strict
+uv run lint-imports        # architecture contracts
+uv run pytest --cov        # needs Docker: tests start real PostgreSQL and Redis
 ```
 
-Integration tests start their own Postgres and Redis with Testcontainers (Docker must be running).
+Integration tests use Testcontainers (no mocks or SQLite stand-ins). CI also runs Bandit, pip-audit, a Trivy image scan and generates a CycloneDX SBOM.
+
+## Configuration
+
+All settings are environment variables prefixed `AF_` (see [.env.example](.env.example)). The API needs a restricted database role (`AF_DATABASE_URL`); migrations and tenant provisioning use a separate owner URL (`AF_MIGRATION_DATABASE_URL`) that the API never receives.
+
+## License
+
+[MIT](LICENSE)
