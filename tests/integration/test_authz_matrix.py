@@ -1,0 +1,103 @@
+"""Authorisation matrix generated from the OpenAPI spec: every operation x every role."""
+
+from collections.abc import Callable
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from assetflow.platform.config import Settings
+from assetflow.platform.policy import RULES, Action
+from assetflow.platform.principal import Role
+from tests.integration.helpers import (
+    TenantFixture,
+    admin_token,
+    bearer,
+    create_user,
+    login,
+    make_tenant,
+)
+
+pytestmark = pytest.mark.integration
+
+ALL = frozenset(Role)
+ADMIN = frozenset({Role.ADMIN})
+READERS = frozenset({Role.ADMIN, Role.AUDITOR})
+
+# Written by hand, independent of policy.RULES: the test compares both to the live behaviour.
+EXPECTED: dict[str, frozenset[Role]] = {
+    "me_get": ALL,
+    "users_list": READERS,
+    "users_get": READERS,  # plus the record's owner, covered in test_users_api
+    "users_create": ADMIN,
+    "users_update": ADMIN,
+}
+PUBLIC_API_OPERATIONS = {"auth_login", "auth_refresh", "auth_logout", "auth_jwks"}
+
+
+async def _operations(client: httpx.AsyncClient) -> list[tuple[str, str, str, str]]:
+    spec = (await client.get("/api/v1/openapi.json")).json()
+    found = []
+    for path, methods in spec["paths"].items():
+        if not path.startswith("/api/v1/"):
+            continue
+        for method, operation in methods.items():
+            found.append(
+                (method.upper(), path, operation["operationId"], operation.get("x-required-action"))
+            )
+    return found
+
+
+async def test_every_api_operation_declares_its_policy_and_is_in_the_matrix(
+    client: httpx.AsyncClient,
+) -> None:
+    operations = await _operations(client)
+    assert operations
+    for method, path, operation_id, action in operations:
+        assert action is not None, f"{method} {path} has no x-required-action"
+        if action == "public":
+            assert operation_id in PUBLIC_API_OPERATIONS, f"{operation_id} is public but unlisted"
+        else:
+            assert operation_id in EXPECTED, f"{operation_id} missing from the expected matrix"
+            assert Action(action) in RULES
+    assert {op[2] for op in operations if op[3] != "public"} == set(EXPECTED)
+
+
+def test_policy_table_matches_the_hand_written_matrix() -> None:
+    by_operation = {
+        "me_get": Action.ME_READ,
+        "users_list": Action.USER_LIST,
+        "users_get": Action.USER_READ,
+        "users_create": Action.USER_CREATE,
+        "users_update": Action.USER_UPDATE,
+    }
+    for operation, action in by_operation.items():
+        assert RULES[action].roles == EXPECTED[operation], operation
+
+
+async def test_every_role_gets_exactly_the_access_the_matrix_says(
+    client: httpx.AsyncClient, integration_settings: Callable[..., Settings]
+) -> None:
+    tenant: TenantFixture = await make_tenant(integration_settings(), "matrix")
+    admin = await admin_token(client, tenant)
+    tokens = {Role.ADMIN: admin}
+    for role in (Role.TECHNICIAN, Role.REQUESTER, Role.AUDITOR):
+        email = f"{role.value}@{tenant.slug}.example.com"
+        assert (await create_user(client, admin, email, role.value)).status_code == 201
+        tokens[role] = (await login(client, tenant.slug, email)).json()["access_token"]
+
+    checked = 0
+    for method, path, operation_id, action in await _operations(client):
+        if action == "public":
+            continue
+        url = path.replace("{user_id}", str(uuid4()))
+        anonymous = await client.request(method, url, json={})
+        assert anonymous.status_code == 401, f"anonymous {operation_id}"
+        for role, token in tokens.items():
+            response = await client.request(method, url, headers=bearer(token), json={})
+            if role in EXPECTED[operation_id]:
+                assert response.status_code not in (401, 403), f"{role} {operation_id}"
+            else:
+                assert response.status_code == 403, f"{role} {operation_id}: {response.status_code}"
+            checked += 1
+    assert checked == len(EXPECTED) * len(Role)
