@@ -75,6 +75,25 @@ REPORT_EXPECTED: dict[str, frozenset[Role]] = {
     "reports_utilisation": STAFF_READ,
     "reports_depreciation": READERS,
 }
+TEAM_EXPECTED: dict[str, frozenset[Role]] = {
+    "teams_list": STAFF_READ,
+    "teams_get": STAFF_READ,
+    "teams_create": ADMIN,
+    "teams_update": ADMIN,
+    "teams_delete": ADMIN,
+    "teams_member_add": ADMIN,
+    "teams_member_remove": ADMIN,
+}
+EXPECTED.update(TEAM_EXPECTED)
+ASSET_EXTRA_EXPECTED: dict[str, frozenset[Role]] = {
+    "maintenance_list": STAFF_READ,
+    "maintenance_open": STAFF_WRITE,
+    "maintenance_close": STAFF_WRITE,
+    "seats_get": STAFF_READ,
+    "seats_assign": STAFF_WRITE,
+    "seats_release": STAFF_WRITE,
+}
+EXPECTED.update(ASSET_EXTRA_EXPECTED)
 TRIAGE_EXPECTED: dict[str, frozenset[Role]] = {
     "triage_get": STAFF_READ,
     "triage_accept": STAFF_WRITE,
@@ -156,6 +175,19 @@ def test_policy_table_matches_the_hand_written_matrix() -> None:
         "reports_warranty_forecast": Action.REPORT_READ,
         "reports_utilisation": Action.REPORT_READ,
         "reports_depreciation": Action.REPORT_FINANCE,
+        "maintenance_list": Action.MAINTENANCE_LIST,
+        "maintenance_open": Action.MAINTENANCE_WRITE,
+        "maintenance_close": Action.MAINTENANCE_WRITE,
+        "seats_get": Action.SEAT_LIST,
+        "seats_assign": Action.SEAT_WRITE,
+        "seats_release": Action.SEAT_WRITE,
+        "teams_list": Action.TEAM_LIST,
+        "teams_get": Action.TEAM_LIST,
+        "teams_create": Action.TEAM_WRITE,
+        "teams_update": Action.TEAM_WRITE,
+        "teams_delete": Action.TEAM_WRITE,
+        "teams_member_add": Action.TEAM_WRITE,
+        "teams_member_remove": Action.TEAM_WRITE,
         "triage_get": Action.TRIAGE_READ,
         "triage_accept": Action.TRIAGE_DECIDE,
         "triage_reject": Action.TRIAGE_DECIDE,
@@ -184,6 +216,8 @@ async def test_every_role_gets_exactly_the_access_the_matrix_says(
             .replace("{asset_id}", str(uuid4()))
             .replace("{ticket_id}", str(uuid4()))
             .replace("{notification_id}", str(uuid4()))
+            .replace("{team_id}", str(uuid4()))
+            .replace("{record_id}", str(uuid4()))
         )
         anonymous = await client.request(method, url, json={})
         assert anonymous.status_code == 401, f"anonymous {operation_id}"

@@ -21,6 +21,7 @@ _FK_FIELDS = {
     "tickets_tenant_id_requester_id_fkey": "requester_id",
     "tickets_tenant_id_assignee_id_fkey": "assignee_id",
     "tickets_tenant_id_asset_id_fkey": "asset_id",
+    "tickets_tenant_id_team_id_fkey": "team_id",
 }
 
 
@@ -56,6 +57,7 @@ class TicketRepository:
         number: int,
         requester_id: UUID,
         asset_id: UUID | None,
+        team_id: UUID | None,
         title: str,
         description: str,
         category: TicketCategory,
@@ -66,6 +68,7 @@ class TicketRepository:
             number=number,
             requester_id=requester_id,
             asset_id=asset_id,
+            team_id=team_id,
             title=title,
             description=description,
             category=category,

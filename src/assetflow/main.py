@@ -12,9 +12,11 @@ from assetflow.api import (
     audit,
     auth,
     health,
+    maintenance,
     notifications,
     reports,
     sla,
+    teams,
     tickets,
     triage,
     users,
@@ -66,4 +68,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sla.router)
     app.include_router(reports.router)
     app.include_router(triage.router)
+    app.include_router(teams.router)
+    app.include_router(maintenance.router)
     return app

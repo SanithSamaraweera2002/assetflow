@@ -3,12 +3,13 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from assetflow.modules.assets.api import AssetService
+from assetflow.modules.assets.api import AssetService, MaintenanceService, SeatService
 from assetflow.modules.audit.api import AuditService
 from assetflow.modules.identity.api import (
     AuthService,
     NotFoundError,
     PasswordService,
+    TeamService,
     TokenService,
     UserService,
 )
@@ -32,7 +33,10 @@ class Container:
     uow_factory: UowFactory
     auth: AuthService
     users: UserService
+    teams: TeamService
     assets: AssetService
+    maintenance: MaintenanceService
+    seats: SeatService
     audit: AuditService
     sla: SlaService
     tickets: TicketService
@@ -97,9 +101,12 @@ def build_container(settings: Settings, resources: Resources) -> Container:
             reuse_grace_s=settings.refresh_reuse_grace_s,
         ),
         users=users,
+        teams=TeamService(uow_factory=uow_factory),
         assets=AssetService(
             uow_factory=uow_factory, cursors=cursors, assignee_check=assignee_is_active
         ),
+        maintenance=MaintenanceService(uow_factory=uow_factory),
+        seats=SeatService(uow_factory=uow_factory),
         audit=AuditService(uow_factory=uow_factory, cursors=cursors),
         sla=sla,
         tickets=TicketService(

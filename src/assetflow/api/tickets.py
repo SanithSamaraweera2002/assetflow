@@ -82,6 +82,7 @@ async def create_ticket(
             category=body.category,
             priority=body.priority,
             asset_id=body.asset_id,
+            team_id=body.team_id,
             requester_id=body.requester_id,
         ),
         idempotency_request(request, body.model_dump(mode="json")),

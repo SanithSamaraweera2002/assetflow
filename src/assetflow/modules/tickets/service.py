@@ -48,6 +48,7 @@ class TicketView(BaseModel):
     requester_id: UUID
     assignee_id: UUID | None
     asset_id: UUID | None
+    team_id: UUID | None
     title: str
     description: str
     category: TicketCategory
@@ -106,6 +107,7 @@ class NewTicket:
     priority: TicketPriority | None
     asset_id: UUID | None
     requester_id: UUID | None
+    team_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +130,7 @@ def _to_view(ticket: Ticket, clocks: list[ClockView]) -> TicketView:
         requester_id=ticket.requester_id,
         assignee_id=ticket.assignee_id,
         asset_id=ticket.asset_id,
+        team_id=ticket.team_id,
         title=ticket.title,
         description=ticket.description,
         category=ticket.category,
@@ -149,6 +152,7 @@ def _payload(ticket: Ticket, **extra: Any) -> dict[str, Any]:
         "title": ticket.title,
         "requester_id": str(ticket.requester_id),
         "assignee_id": str(ticket.assignee_id) if ticket.assignee_id else None,
+        "team_id": str(ticket.team_id) if ticket.team_id else None,
         "state": ticket.state.value,
         **extra,
     }
@@ -159,8 +163,8 @@ async def ticket_brief(session: AsyncSession, ticket_id: UUID) -> dict[str, Any]
     row = (
         await session.execute(
             text(
-                "SELECT id, number, title, requester_id, assignee_id, state::text AS state "
-                "FROM tickets WHERE id = :id"
+                "SELECT id, number, title, requester_id, assignee_id, team_id, "
+                "state::text AS state FROM tickets WHERE id = :id"
             ),
             {"id": ticket_id},
         )
@@ -171,6 +175,7 @@ async def ticket_brief(session: AsyncSession, ticket_id: UUID) -> dict[str, Any]
         "title": row.title,
         "requester_id": str(row.requester_id),
         "assignee_id": str(row.assignee_id) if row.assignee_id else None,
+        "team_id": str(row.team_id) if row.team_id else None,
         "state": row.state,
     }
 
@@ -262,8 +267,12 @@ class TicketService:
         is_staff = principal.role in STAFF_ROLES
 
         async def work(uow: UnitOfWork) -> TicketView:
-            if not is_staff and (data.priority is not None or data.requester_id is not None):
-                raise FieldForbiddenError("priority" if data.priority else "requester_id")
+            if not is_staff and (
+                data.priority is not None or data.requester_id is not None or data.team_id
+            ):
+                raise FieldForbiddenError(
+                    "priority" if data.priority else "team_id" if data.team_id else "requester_id"
+                )
             requester_id = data.requester_id or principal.user_id
             if requester_id != principal.user_id and not await self._is_active(
                 tenant_id, requester_id
@@ -275,6 +284,7 @@ class TicketService:
                 number=await repo.next_number(tenant_id),
                 requester_id=requester_id,
                 asset_id=data.asset_id,
+                team_id=data.team_id,
                 title=data.title,
                 description=data.description,
                 category=data.category,

@@ -125,6 +125,7 @@ ignore_imports = [
     "assetflow.modules.tickets.** -> assetflow.modules.sla.api",
     "assetflow.modules.tickets.** -> assetflow.modules.identity.api",
     "assetflow.modules.assets.** -> assetflow.modules.identity.api",
+    "assetflow.modules.identity.** -> assetflow.modules.audit.api",
     "assetflow.modules.assets.** -> assetflow.modules.audit.api",
     "assetflow.modules.tickets.** -> assetflow.modules.audit.api",
     "assetflow.modules.triage.** -> assetflow.modules.audit.api",

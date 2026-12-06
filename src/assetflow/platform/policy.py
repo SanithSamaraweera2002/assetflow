@@ -41,6 +41,12 @@ class Action(StrEnum):
     SLA_WRITE = "sla:write"
     REPORT_READ = "report:read"
     REPORT_FINANCE = "report:finance"
+    MAINTENANCE_LIST = "maintenance:list"
+    MAINTENANCE_WRITE = "maintenance:write"
+    SEAT_LIST = "seat:list"
+    SEAT_WRITE = "seat:write"
+    TEAM_LIST = "team:list"
+    TEAM_WRITE = "team:write"
     TRIAGE_READ = "triage:read"
     TRIAGE_DECIDE = "triage:decide"
 
@@ -95,6 +101,12 @@ RULES: dict[Action, Rule] = {
     Action.REPORT_READ: Rule(roles=_STAFF_READ),
     # Cost and book value are finance data: technicians do not need them.
     Action.REPORT_FINANCE: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR})),
+    Action.MAINTENANCE_LIST: Rule(roles=_STAFF_READ),
+    Action.MAINTENANCE_WRITE: Rule(roles=_STAFF_WRITE, privileged=True),
+    Action.SEAT_LIST: Rule(roles=_STAFF_READ),
+    Action.SEAT_WRITE: Rule(roles=_STAFF_WRITE, privileged=True),
+    Action.TEAM_LIST: Rule(roles=_STAFF_READ),
+    Action.TEAM_WRITE: Rule(roles=frozenset({Role.ADMIN}), privileged=True),
     Action.TRIAGE_READ: Rule(roles=_STAFF_READ),
     # Accepting applies the suggestion to the ticket, so it needs the same right as editing it.
     Action.TRIAGE_DECIDE: Rule(roles=_STAFF_WRITE, privileged=True),

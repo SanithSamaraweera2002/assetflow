@@ -37,6 +37,7 @@ class Ticket(Base):
     requester_id: Mapped[UUID]
     assignee_id: Mapped[UUID | None]
     asset_id: Mapped[UUID | None]
+    team_id: Mapped[UUID | None]
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
     category: Mapped[TicketCategory] = mapped_column(

@@ -17,6 +17,12 @@ from assetflow.modules.identity.passwords import (
 )
 from assetflow.modules.identity.provisioning import provision_tenant
 from assetflow.modules.identity.service import AuthService, SessionTokens, UserService, UserView
+from assetflow.modules.identity.teams import (
+    InvalidMemberError,
+    TeamNameTakenError,
+    TeamService,
+    TeamView,
+)
 from assetflow.modules.identity.tokens import TokenService
 
 __all__ = [
@@ -26,12 +32,16 @@ __all__ = [
     "AuthService",
     "EmailTakenError",
     "InvalidCredentialsError",
+    "InvalidMemberError",
     "InvalidTokenError",
     "NotFoundError",
     "PasswordService",
     "RefreshInProgressError",
     "SessionTokens",
     "StaleVersionError",
+    "TeamNameTakenError",
+    "TeamService",
+    "TeamView",
     "TokenReuseDetectedError",
     "TokenService",
     "UserService",

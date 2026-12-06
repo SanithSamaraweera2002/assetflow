@@ -11,14 +11,23 @@ from assetflow.modules.assets.api import (
     AssetTagTakenError,
     IllegalTransitionError,
     InvalidAssigneeError,
+    MaintenanceClosedError,
+    MaintenanceNotAllowedError,
+    MaintenanceOpenError,
+    NoFreeSeatError,
+    NotALicenseError,
+    SeatAlreadyHeldError,
+    SeatUserError,
     UseAssignmentCommandError,
 )
 from assetflow.modules.identity.api import (
     AuthError,
     EmailTakenError,
+    InvalidMemberError,
     NotFoundError,
     RefreshInProgressError,
     StaleVersionError,
+    TeamNameTakenError,
 )
 from assetflow.modules.sla.api import CalendarError
 from assetflow.modules.tickets.api import (
@@ -195,6 +204,71 @@ def install_domain_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFoundError, _not_found)
     app.add_exception_handler(EmailTakenError, _email_taken)
     app.add_exception_handler(StaleVersionError, _stale)
+    for exc, status, code, title, detail in (
+        (
+            MaintenanceOpenError,
+            409,
+            "maintenance.already_open",
+            "Maintenance already open",
+            "Close the open record for this asset first.",
+        ),
+        (
+            MaintenanceClosedError,
+            409,
+            "maintenance.closed",
+            "Record already closed",
+            "This maintenance record was already closed.",
+        ),
+        (
+            MaintenanceNotAllowedError,
+            409,
+            "asset.maintenance_not_allowed",
+            "Not allowed now",
+            "The asset's type or state does not allow this.",
+        ),
+        (
+            NotALicenseError,
+            409,
+            "asset.not_a_license",
+            "Not a licence",
+            "Seats exist only on licence assets.",
+        ),
+        (
+            NoFreeSeatError,
+            409,
+            "license.no_free_seat",
+            "No free seat",
+            "Every seat of this licence is taken.",
+        ),
+        (
+            SeatAlreadyHeldError,
+            409,
+            "license.seat_already_held",
+            "Seat already held",
+            "This person already holds a seat.",
+        ),
+        (
+            SeatUserError,
+            422,
+            "license.invalid_user",
+            "Invalid user",
+            "The user does not exist in this tenant or is deactivated.",
+        ),
+    ):
+        app.add_exception_handler(exc, _status(status, code, title, detail))
+    app.add_exception_handler(
+        TeamNameTakenError,
+        _conflict("team.name_taken", "Team name in use", "Another team has this name."),
+    )
+    app.add_exception_handler(
+        InvalidMemberError,
+        _status(
+            422,
+            "team.invalid_member",
+            "Invalid member",
+            "Only active administrators and technicians can join a team.",
+        ),
+    )
     app.add_exception_handler(InvalidCursorError, _cursor)
     app.add_exception_handler(IllegalTransitionError, _illegal_transition)
     app.add_exception_handler(

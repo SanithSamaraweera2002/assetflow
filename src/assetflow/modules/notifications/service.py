@@ -38,13 +38,26 @@ def _unique(*ids: str | None, skip: str | None) -> list[str]:
     return seen
 
 
-def messages_for(type_: str, payload: dict[str, Any]) -> list[_Message]:
-    """Who hears about an event, and what they are told. Pure, so it is easy to test."""
+def messages_for(
+    type_: str, payload: dict[str, Any], watchers: list[str] | None = None
+) -> list[_Message]:
+    """Who hears about an event, and what they are told. Pure, so it is easy to test.
+
+    `watchers` are the people responsible for a ticket's team (or, with no team, the admins).
+    """
+    watching = watchers or []
     number, title = payload.get("number", "?"), payload.get("title", "")
     requester, assignee = payload.get("requester_id"), payload.get("assignee_id")
     actor = payload.get("actor_id")
     if type_ == "ticket.created":
-        return [_Message(u, f"{number} received: {title}") for u in _unique(requester, skip=None)]
+        out = [_Message(u, f"{number} received: {title}") for u in _unique(requester, skip=None)]
+        seen = {m.user_id for m in out}
+        out += [
+            _Message(u, f"New ticket {number}: {title}")
+            for u in _unique(*watching, skip=actor)
+            if u not in seen
+        ]
+        return out
     if type_ == "ticket.transitioned":
         text_ = f"{number} moved from {payload.get('from_state')} to {payload.get('to_state')}"
         return [_Message(u, text_) for u in _unique(requester, assignee, skip=actor)]
@@ -63,11 +76,32 @@ def messages_for(type_: str, payload: dict[str, Any]) -> list[_Message]:
         )
         return [_Message(u, f"New comment on {number}") for u in recipients]
     if type_ == "sla.breached":
-        who = _unique(assignee, skip=None)
+        who = _unique(assignee, *watching, skip=None)
         return [
             _Message(u, f"SLA {payload.get('target')} target breached for {number}") for u in who
         ]
     return []
+
+
+_WATCHED = {"ticket.created", "sla.breached"}
+
+
+async def _watchers(session: AsyncSession, payload: dict[str, Any]) -> list[str]:
+    """Members of the ticket's team, or every active administrator when it has none."""
+    team_id = payload.get("team_id")
+    if team_id:
+        rows = await session.execute(
+            text(
+                "SELECT m.user_id FROM team_members m JOIN users u ON u.id = m.user_id "
+                "WHERE m.team_id = :k AND u.is_active"
+            ),
+            {"k": UUID(team_id)},
+        )
+    else:
+        rows = await session.execute(
+            text("SELECT id FROM users WHERE is_active AND role = 'admin'")
+        )
+    return [str(r[0]) for r in rows]
 
 
 class NotificationService:
@@ -82,7 +116,8 @@ class NotificationService:
         """Insert this event's notifications; the (user, event) key makes replays harmless."""
         created = 0
         ticket_id = payload.get("ticket_id")
-        for message in messages_for(type_, payload):
+        watchers = await _watchers(session, payload) if type_ in _WATCHED else []
+        for message in messages_for(type_, payload, watchers):
             result = await session.execute(
                 text(
                     "INSERT INTO notifications "

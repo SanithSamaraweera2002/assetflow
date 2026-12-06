@@ -273,6 +273,7 @@ class TicketCreate(StrictModel):
     priority: TicketPriority | None = Field(default=None, strict=False)
     asset_id: UUID | None = Field(default=None, strict=False)
     requester_id: UUID | None = Field(default=None, strict=False)
+    team_id: UUID | None = Field(default=None, strict=False)
 
 
 class TicketUpdate(StrictModel):
@@ -282,6 +283,7 @@ class TicketUpdate(StrictModel):
     priority: TicketPriority | None = Field(default=None, strict=False)
     assignee_id: UUID | None = Field(default=None, strict=False)
     asset_id: UUID | None = Field(default=None, strict=False)
+    team_id: UUID | None = Field(default=None, strict=False)
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
@@ -337,6 +339,7 @@ class TicketOut(BaseModel):
     requester_id: UUID
     assignee_id: UUID | None
     asset_id: UUID | None
+    team_id: UUID | None
     title: str
     description: str
     category: TicketCategory
@@ -439,3 +442,79 @@ class PolicyOut(BaseModel):
 
 class PoliciesIn(StrictModel):
     policies: list[PolicyOut] = Field(min_length=4, max_length=4)
+
+
+TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+TeamDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class TeamCreate(StrictModel):
+    name: TeamName
+    description: TeamDescription = ""
+
+
+class TeamUpdate(StrictModel):
+    name: TeamName | None = None
+    description: TeamDescription | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("provide at least one field to change")
+        return self
+
+
+class TeamOut(BaseModel):
+    id: UUID
+    name: str
+    description: str
+    version: int
+    member_ids: list[UUID]
+    created_at: datetime
+    updated_at: datetime
+
+
+class MaintenanceOpen(StrictModel):
+    kind: Literal["repair", "maintenance", "inspection"]
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    ]
+
+
+class MaintenanceCloseIn(StrictModel):
+    outcome: Literal["repaired", "unrepairable"] | None = None
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+    cost: Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)] | None = Field(
+        default=None, strict=False
+    )
+
+
+class MaintenanceOut(BaseModel):
+    id: UUID
+    asset_id: UUID
+    kind: Literal["repair", "maintenance", "inspection"]
+    description: str
+    outcome: str | None
+    cost: Decimal | None
+    opened_by: UUID
+    opened_at: datetime
+    closed_by: UUID | None
+    closed_at: datetime | None
+
+
+class SeatAssign(StrictModel):
+    user_id: UUID = Field(strict=False)
+
+
+class SeatOut(BaseModel):
+    id: UUID
+    user_id: UUID
+    assigned_by: UUID
+    assigned_at: datetime
+
+
+class SeatsOut(BaseModel):
+    asset_id: UUID
+    total: int
+    used: int
+    holders: list[SeatOut]
