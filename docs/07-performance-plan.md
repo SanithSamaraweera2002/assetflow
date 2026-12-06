@@ -51,7 +51,7 @@ A fixture counts SQL statements per request (SQLAlchemy `before_cursor_execute` 
 - Logs: structlog JSON with `request_id`, `trace_id`, `tenant`, `actor`; secrets and PII filtered by a processor; tested.
 - Exporters: OTLP to a collector in Compose (local), console in tests.
 
-## 8. Load-test plan (k6 2.4.0 installed)
+## 8. Load-test plan (original plan; the measured runs used `scripts/loadtest.py`, see section 12)
 Scenarios, each with thresholds that fail the run: `smoke` (1 VU), `baseline` (50 rps, 10 min), `peak` (ramp to 200 rps), `soak` (30 min at 50 rps, watching memory and pool), `spike` (×4 for 60 s), `auth-heavy` (login storm). Data: deterministic generator (50k assets, 100k tickets, 2 tenants for RLS overhead).
 Method: warm-up excluded; fixed hardware notes recorded (CPU, RAM, Docker settings); one variable changed at a time; each tuning step stores **before/after** k6 summaries and `EXPLAIN` plans in `docs/evidence/perf/` and a table here:
 
@@ -87,7 +87,7 @@ What this says:
 - Paged lists and detail-style reads are well inside the 100 ms budget (milliseconds), and the query-budget tests already keep the statement count constant as page size grows.
 - Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, max-age=30` and ETag/304, so a repeat within 30 s does not reach the database. This was fixed in migration 0008 (see the next section).
 - Audit verification is an operator action, linear in the log; 100,000 entries take about 3 s.
-- Not measured: concurrent load, ticket creation under contention (counter row and audit lock), login capacity, memory, connection-pool sizing. The k6 plan in section 8 is still a plan; k6 is not installed on this machine.
+- Not measured: concurrent load, ticket creation under contention (counter row and audit lock), login capacity, memory, connection-pool sizing. Concurrent load was measured afterwards, see section 12. k6 is not installed on this machine and was not used.
 - The sections on Redis caching and OpenTelemetry tracing above remain design intent; neither is implemented (see the threat model's implementation table). Metrics are implemented, see the next section.
 
 ### Fix: ticket priority stored on the SLA clock (2026-12-06)
@@ -153,3 +153,22 @@ Limits worth knowing:
 - Responses still carry `Cache-Control: private, max-age=30`, so a browser may reuse a report for 30 s without asking the server; after an edit in the same tab the dashboard can lag by that long. Using `no-cache` (revalidate every time; the server answers 304 from the cache in about a millisecond) would remove that and was left as a separate decision.
 - One Redis. With a Redis outage every report read goes to the database, the same cost as before the cache.
 - A pitfall found while measuring: on this Windows machine `localhost` resolves to IPv6 first and Redis connections stalled until the timeout, so the cache silently fell back to the database. It failed safe, but a misconfigured host name makes the cache useless without any error to the user; the `error` counter is how you would notice.
+
+## 12. Load test results (2026-12-06)
+
+**Tool.** `scripts/loadtest.py`, a Python (httpx) open-loop generator: requests are scheduled at a fixed rate and latency is measured from the scheduled time, so a slow server shows up as latency instead of a lower request rate. It is not k6. Mix per 100 requests: 75 reads (ticket lists and details, asset lists and details, notifications), 15 reports (5 kinds), 5 ticket creates, 5 comments. Pass/fail uses the SLOs in section 1 and an error rate under 0.1 %.
+
+**Setup (all on one machine, so numbers are indicative).** Intel i7-13650HX laptop, 16 GB RAM, Windows 11. PostgreSQL 18 and Redis 8 in Docker. One uvicorn process (no workers) started outside Docker on 127.0.0.1:8001, the load generator on the same machine. Dataset: the `perf` tenant from `scripts/perf_explain.py --seed-only` (100,000 tickets, 33,000 assets, 216 users). Server settings changed for the run: per-user, login-IP and login-identity rate limits raised to 1,000,000 per minute (otherwise one user at 50 req/s is throttled by design), log level WARNING, metrics token set. Pool as shipped: 10 connections plus 10 overflow, 5 s wait. The worker was not running, so the outbox only grew (peak 2,880 pending); that does not affect request latency.
+
+| Scenario | Rate | Result | read p95/p99 | report p95/p99 | write p95/p99 | Server peaks |
+|---|---|---|---|---|---|---|
+| smoke | 5 req/s, 30 s | pass, 0 errors | 49 / 57 ms | 85 / 85 ms | 95 / 95 ms | 3 in flight, pool 1 |
+| baseline | 50 req/s, 120 s (6,000 requests) | pass, 0 errors | 26 / 29 ms | 71 / 78 ms | 48 / 54 ms | 4 in flight, pool 1 |
+| peak ramp | 50, 100, 150, 200 req/s (20 to 30 s each, 14,500 requests, all offered rates achieved) | pass, 0 errors | 41 / 140 ms | 87 / 165 ms | 144 / 320 ms | 34 in flight, pool 20 of 20 |
+| login storm | 8 concurrent clients, 33 logins/s, 3,997 logins | pass, 0 errors | login p95 261 ms, p99 276 ms (SLO 500 / 800) | | | |
+
+Reading it: one process handles 200 req/s of this mix within the SLOs, but the peak ramp used every pooled connection (20 of 20) and write p95 is at 144 ms against a 150 ms limit. That is the edge: more load or a slower disk would start queueing on the pool. Raising the pool or adding processes is the next step, and has not been tested.
+
+**A failed run, reported as it happened.** The first 120 s baseline at 50 req/s failed badly: 34 req/s achieved, p50 about 9 s, 12 % errors, the pool exhausted ("QueuePool limit of size 10 overflow 10 reached"), statement and lock timeouts. I could not reproduce it: after repairing the benchmark data and rerunning at 10, 25, 35 and 50 req/s, every run passed with the pool at 1 to 3 connections. What I know: before that run the seed had left the ticket counter behind the existing ticket numbers, so ticket creation hit duplicate-number errors (fixed in the seed, and the counter repaired); and the planner statistics of the freshly loaded database were not yet analysed. My best explanation is that stale statistics made a few queries slow, which held connections and let the pool exhaust, but I did not prove it. I did not change product code for it. Treat it as a reminder that the service has no protection against a pool collapse other than the 5 s wait and the statement timeout, and that load tests must run on analysed data.
+
+**Not done.** No soak (30 min) or spike run. No multi-process or multi-tenant run. No test with the worker running, so contention between the worker's sweep and request traffic is unmeasured. The raw results are in `internal/17-load-*.json` (not committed).

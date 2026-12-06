@@ -78,6 +78,14 @@ async def seed(owner_url: str, tenant_id: UUID, admin_id: UUID, n_tickets: int) 
             ),
             {"t": tenant_id, "n": n_tickets},
         )
+        # Seeded numbers are 1..n: move the counter past them so real tickets do not collide.
+        await c.execute(
+            text(
+                "INSERT INTO ticket_counters (tenant_id, last_number) VALUES (:t, :n) "
+                "ON CONFLICT (tenant_id) DO UPDATE SET last_number = :n"
+            ),
+            {"t": tenant_id, "n": n_tickets},
+        )
     async with engine.begin() as c:
         await c.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant_id)})
         await c.execute(text("UPDATE assets SET state = 'in_stock' WHERE id::text > '4'"))
@@ -135,7 +143,7 @@ async def seed(owner_url: str, tenant_id: UUID, admin_id: UUID, n_tickets: int) 
     await engine.dispose()
 
 
-async def main(n_tickets: int, keep: bool) -> None:
+async def main(n_tickets: int, keep: bool, seed_only: bool = False) -> None:
     owner_url = os.environ["AF_MIGRATION_DATABASE_URL"]
     app_url = os.environ["AF_DATABASE_URL"]
     admin_conn = await asyncpg.connect(plain(with_db(owner_url, "postgres")))
@@ -165,6 +173,8 @@ async def main(n_tickets: int, keep: bool) -> None:
         t0 = time.perf_counter()
         await seed(perf_owner, tenant_id, admin_id, n_tickets)
         print(f"seeded {n_tickets} tickets in {time.perf_counter() - t0:.0f}s\n")
+        if seed_only:
+            return
 
         resources = build_resources(settings)
         box = build_container(settings, resources)
@@ -291,5 +301,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--tickets", type=int, default=100_000)
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument(
+        "--seed-only", action="store_true", help="seed af_perf, keep it, skip the measurements"
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.tickets, args.keep))
+    asyncio.run(main(args.tickets, args.keep or args.seed_only, args.seed_only))
