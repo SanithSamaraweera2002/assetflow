@@ -55,7 +55,7 @@ def render(payload: Any) -> bytes:
 def respond(request: Request, body: bytes) -> Response:
     """JSON with a content-hash ETag; honours If-None-Match so dashboards can poll cheaply."""
     etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
-    headers = {"ETag": etag, "Cache-Control": "private, max-age=30"}
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)

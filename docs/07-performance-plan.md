@@ -85,7 +85,7 @@ Method: `scripts/perf_explain.py` creates a throwaway database, loads one tenant
 
 What this says:
 - Paged lists and detail-style reads are well inside the 100 ms budget (milliseconds), and the query-budget tests already keep the statement count constant as page size grows.
-- Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, max-age=30` and ETag/304, so a repeat within 30 s does not reach the database. This was fixed in migration 0008 (see the next section).
+- Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, no-cache` and ETag/304 (changed from `max-age=30` once the Redis cache existed, see section 11). This was fixed in migration 0008 (see the next section).
 - Audit verification is an operator action, linear in the log; 100,000 entries take about 3 s.
 - Not measured: concurrent load, ticket creation under contention (counter row and audit lock), login capacity, memory, connection-pool sizing. Concurrent load was measured afterwards, see section 12. k6 is not installed on this machine and was not used.
 - The sections on Redis caching and OpenTelemetry tracing above remain design intent; neither is implemented (see the threat model's implementation table). Metrics are implemented, see the next section.
@@ -150,7 +150,7 @@ These are service times in one process, without HTTP, authentication or network.
 Limits worth knowing:
 - Staleness for changes made outside the API (a manual database edit, the worker's SLA sweep when Redis is unreachable) is bounded by the 60 s TTL.
 - Any write by a tenant discards all of that tenant's cached reports, including writes that cannot change them (a comment). That is deliberate: it is cheap and cannot miss a case.
-- Responses still carry `Cache-Control: private, max-age=30`, so a browser may reuse a report for 30 s without asking the server; after an edit in the same tab the dashboard can lag by that long. Using `no-cache` (revalidate every time; the server answers 304 from the cache in about a millisecond) would remove that and was left as a separate decision.
+- Responses carry `Cache-Control: private, no-cache` with an ETag: the browser revalidates on every use and the server answers 304 from Redis in about a millisecond, so a dashboard is never stale in the same tab after an edit. The cost is one small request per view instead of none. (Earlier it was `max-age=30`, which could show a report up to 30 s old.)
 - One Redis. With a Redis outage every report read goes to the database, the same cost as before the cache.
 - A pitfall found while measuring: on this Windows machine `localhost` resolves to IPv6 first and Redis connections stalled until the timeout, so the cache silently fell back to the database. It failed safe, but a misconfigured host name makes the cache useless without any error to the user; the `error` counter is how you would notice.
 

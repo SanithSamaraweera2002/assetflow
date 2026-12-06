@@ -177,7 +177,7 @@ async def test_responses_are_cacheable_with_etag(
 ) -> None:
     admin = await admin_token(client, tenant)
     first = await get(client, admin, "asset-state-counts")
-    assert first.headers["Cache-Control"] == "private, max-age=30"
+    assert first.headers["Cache-Control"] == "private, no-cache"
     again = await client.get(
         "/api/v1/reports/asset-state-counts",
         headers={**bearer(admin), "If-None-Match": first.headers["ETag"]},

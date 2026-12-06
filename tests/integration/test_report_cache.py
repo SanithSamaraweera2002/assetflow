@@ -59,7 +59,7 @@ async def test_second_read_is_served_from_the_cache(
     assert first.status_code == second.status_code == 200
     assert first.content == second.content and first.headers["etag"] == second.headers["etag"]
     assert outcome("miss") - misses == 1 and outcome("hit") - hits == 1
-    assert first.headers["cache-control"] == "private, max-age=30"
+    assert first.headers["cache-control"] == "private, no-cache"
     revalidated = await client.get(
         "/api/v1/reports/asset-state-counts",
         headers={**bearer(admin), "If-None-Match": first.headers["etag"]},
