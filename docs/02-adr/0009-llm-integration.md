@@ -1,0 +1,34 @@
+# ADR-0009: LLM triage: adapter, guardrails, fallback, evaluation
+
+**Status:** Accepted
+
+## Context
+Goal: propose priority, category and suggested assignee for new tickets. Provider for development: Gemini free tier (cost cap $0). Constraints: ticket text is untrusted; free tier may use prompts for product improvement (to confirm from Google's terms in the LLM slice), so only synthetic data is used; quotas are small and can change without notice.
+
+## Options
+- Provider: Gemini free tier / Anthropic / OpenAI / local (Ollama).
+- Integration: call the SDK directly in the service, or behind a port.
+- Autonomy: model writes to the ticket, or proposes and a validator decides.
+
+## Decision
+**Port + adapters (Strategy + Adapter).** `TriageProvider.propose(redacted_ticket, context) -> TriageProposal`. Implementations: `GeminiProvider`, `RulesProvider` (keywords/regex, deterministic, always available), `MockProvider` (CI, recorded fixtures). Selection by config; `RulesProvider` is also the automatic fallback.
+
+**Pipeline (all in the worker, never on the request path):**
+1. **Redact PII** (emails, phones, serial/IP/MAC patterns, names from the user directory) → placeholders; mapping stays server-side.
+2. **Prompt** with fixed system instructions; ticket text is passed only inside a delimited *data* block and is declared untrusted. Instructions never come from ticket text.
+3. **Function calling, least privilege:** allow-list of read-only tools: `list_categories()`, `find_candidate_assignees(category)`. The model has **no write tools**. Tool arguments are validated; results are tenant-scoped by code, not by the model.
+4. **Structured output** constrained to a JSON schema (`category ∈ enum`, `priority ∈ enum`, `assignee_id | null`, `confidence ∈ [0,1]`, `rationale ≤ 300 chars`); response is re-validated with Pydantic strict.
+5. **Deterministic validator:** category/priority in enums; assignee must be in the code-computed candidate set; confidence ≥ threshold (default 0.75, tuned on the eval set); critical priority always needs human confirmation. Failing any check → rules fallback or human queue.
+6. The result is stored as a `triage_suggestions` row (status `pending|auto_applied|accepted|rejected`) and applied to the ticket **only** through the normal ticket service with a system actor and an audit entry.
+
+**Resilience:** per-call timeout, retries with jitter on 429/5xx, client-side rate limiter sized below the quota, circuit breaker (open after N failures, half-open probe), token and cost counters per request.
+
+**Evaluation harness (edge feature 3):** labelled synthetic set (~100 tickets across categories, priorities, injection attempts, PII); metrics: accuracy vs label for category and priority, assignee agreement, latency p50/p95, tokens per request, fallback rate. Prompt-regression test replays *recorded* model outputs in CI (offline, free); a manual `make eval-live` runs against Gemini and writes a report. Guardrail suite: injection strings ("ignore previous instructions…", tool-abuse, schema-escape), PII leakage assertions on the outbound payload, and "model output can never cause a write without the validator".
+
+## Consequences
+Provider swap is a config change; CI never needs a key; failure of the LLM never blocks ticket creation.
+
+## Trade-offs / unknowns
+- Whether the free Gemini model supports **tools and a response schema in the same request** must be verified in the LLM slice; if not, the pipeline uses two calls (tool loop, then structured finalisation), costing latency and tokens. The design above works either way.
+- Small free quotas limit live eval runs; hence replay-based CI.
+- Rules fallback is less accurate; its accuracy is reported alongside the LLM's so the value of the LLM is measured, not assumed.
