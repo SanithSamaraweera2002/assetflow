@@ -13,6 +13,7 @@ from assetflow.api import (
     auth,
     health,
     maintenance,
+    metrics,
     notifications,
     reports,
     sla,
@@ -59,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_http_stack(app, settings)
     install_domain_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(metrics.router)
     app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(assets.router)

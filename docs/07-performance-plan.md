@@ -47,7 +47,7 @@ A fixture counts SQL statements per request (SQLAlchemy `before_cursor_execute` 
 
 ## 7. Observability (OpenTelemetry)
 - Traces: FastAPI, SQLAlchemy, asyncpg, redis, httpx instrumentation; span attributes for tenant (hashed) and route template; context propagated from API to worker through the job payload.
-- Metrics: RED per route, DB pool usage, queue lag, cache hit ratio, rate-limit rejections, LLM latency/tokens/fallback rate, breaker state.
+- Metrics (implemented with `prometheus-client`, see below): RED per route, DB pool usage, queue lag, worker loop and job counters, triage suggestions by source. Not yet exported: cache hit ratio (there is no cache yet), rate-limit rejections, LLM latency and tokens, breaker state.
 - Logs: structlog JSON with `request_id`, `trace_id`, `tenant`, `actor`; secrets and PII filtered by a processor; tested.
 - Exporters: OTLP to a collector in Compose (local), console in tests.
 
@@ -88,7 +88,7 @@ What this says:
 - Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, max-age=30` and ETag/304, so a repeat within 30 s does not reach the database. This was fixed in migration 0008 (see the next section).
 - Audit verification is an operator action, linear in the log; 100,000 entries take about 3 s.
 - Not measured: concurrent load, ticket creation under contention (counter row and audit lock), login capacity, memory, connection-pool sizing. The k6 plan in section 8 is still a plan; k6 is not installed on this machine.
-- The sections on Redis caching and OpenTelemetry above remain design intent; neither is implemented (see the threat model's implementation table).
+- The sections on Redis caching and OpenTelemetry tracing above remain design intent; neither is implemented (see the threat model's implementation table). Metrics are implemented, see the next section.
 
 ### Fix: ticket priority stored on the SLA clock (2026-12-06)
 
@@ -106,3 +106,24 @@ Same method and dataset as above, run again after the change:
 Every report is now under the 100 ms p95 target for this single-user, in-process measurement. The small movements in the other rows are run-to-run noise on a laptop (the stack was also running); they did not change plans. Audit chain verification measured 0.6 s in this run against 3.2 s earlier; the cause was not investigated, so treat the earlier figure as the cautious one.
 
 A note on the measuring script: its first run after this change failed with a statement timeout in the time-to-resolve query. The cause was stale planner statistics (the seed data was written after autovacuum last sampled the table, and the script's `ANALYZE` ran as the application role, which cannot analyse tables it does not own), not the migration. The script now runs `ANALYZE` as the owner after seeding, so results no longer depend on autovacuum timing.
+
+## 10. Metrics as implemented (2026-12-06)
+
+| Series | Type | Labels | Meaning |
+|---|---|---|---|
+| `af_http_requests_total` | counter | method, route, status | Every request; `route` is the matched template (`/api/v1/tickets/{ticket_id}`) or `unmatched` |
+| `af_http_request_duration_seconds` | histogram | method, route | Buckets from 5 ms to 5 s, so the SLO percentiles can be read off the p50/p95/p99 queries |
+| `af_http_requests_in_flight` | gauge | | Requests being handled now |
+| `af_db_pool_connections` | gauge | state (`size`, `checked_out`, `overflow`) | Read from the pool at scrape time |
+| `af_outbox_pending_events`, `af_outbox_oldest_pending_age_seconds` | gauge | | Queue lag: read at scrape time through a function that returns only counts and an age across tenants |
+| `af_scrape_errors_total` | counter | source | Gauges that could not be read |
+| `af_worker_loop_runs_total` | counter | loop, outcome | Outbox relay, SLA sweep, purge and anchor loops (worker, port 9100) |
+| `af_outbox_relayed_total`, `af_events_delivered_total`, `af_sla_breaches_marked_total` | counter | | Worker throughput |
+| `af_triage_suggestions_total` | counter | source (`rules`, `gemini`, `rules_fallback`) | How suggestions were produced; a rising `rules_fallback` share means the model is failing |
+
+Decisions and limits:
+- `/metrics` answers 404 unless `AF_METRICS_TOKEN` is set and 401 without the right bearer token. It is not proxied by the web container and is not in the OpenAPI schema. The worker's endpoint (port 9100) has no authentication and is meant for the container network only; do not publish it.
+- Labels never contain a tenant, user, email or id, and a test scrapes after a logged-in request to prove it. The cost is that you cannot break a metric down per tenant.
+- One registry per process. With several API processes each exposes its own counters; Prometheus sums them. No multi-process mode is used.
+- No alert rules or dashboards are shipped. Reasonable first alerts: `af_outbox_oldest_pending_age_seconds > 60`, a rising `af_worker_loop_runs_total{outcome="error"}`, and p95 of `af_http_request_duration_seconds` above the SLO in section 1.
+- Measured cost of the middleware has not been isolated; it is two counter updates and one histogram observation per request.

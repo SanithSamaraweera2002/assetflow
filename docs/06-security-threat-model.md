@@ -87,7 +87,7 @@ Target: ASVS Level 2 overall; selected L3 controls for the audit log. Final revi
 - **No MFA, no SSO** in v1; credential theft via phishing is not mitigated beyond rate limits.
 - **Access tokens are valid until expiry (≤10 min)** after revocation, except privileged routes using `token_version`.
 - **XSS** in the SPA would expose the in-memory token; CSP and React escaping reduce but don't eliminate this.
-- **Database superuser/owner compromise** can destroy or rewrite data; the hash chain makes edits evident only if an external anchor exists (daily anchor is implemented; its storage location is the operator's choice).
+- **Database superuser/owner compromise** can destroy or rewrite data; the hash chain makes edits evident only if an external anchor exists (anchors are exported by `audit-anchor` and logged daily by the worker; where they are stored is the operator's choice, and an attacker who also controls that store defeats them).
 - **Free-tier LLM data handling** may include provider retention/training; mitigated by synthetic data only and redaction; production would need a paid, no-training agreement.
 - **Prompt injection is an unsolved class**; the design limits blast radius (no write tools, schema + validator) rather than claiming prevention.
 - **Timing side channels** in Python are best-effort.
@@ -116,8 +116,9 @@ The tables above describe the design. This section states, control by control, w
 | Purge of expired refresh-token families, idempotency keys, processed events, old read notifications | **Added in this review** | Migration 0007, hourly worker job, hardening test |
 | Dependency audit | Done | `pip-audit` and `npm audit --omit=dev`: no known vulnerabilities; Trivy image scan and SBOM in CI |
 | Actions pinned by SHA, Dependabot | Partial | Dependabot covers uv, Actions and Docker; the npm ecosystem is now added |
-| Daily external anchor for the audit chain | **Not implemented** | Verification detects edits only while the latest hash is trusted |
-| Metrics, traces and alerts (OpenTelemetry) | **Not implemented** | Structured logs with request IDs only |
+| External anchor for the audit chain | Done | `audit-anchor` / `audit-check` commands, daily worker log line; a test forges a self-consistent chain that `verify` accepts and the anchor rejects. Storing the anchors is left to the operator |
+| Metrics | Done | `/metrics` behind a bearer token (off by default), request/pool/queue/job series, label-leak test. Alert rules are not shipped |
+| Traces (OpenTelemetry) | **Not implemented** | Structured logs with request IDs only |
 | Caching of reports/permissions in Redis | **Not implemented** | Reports are live queries with ETag (ADR-0014) |
 | Fuzzing with schemathesis | **Not implemented** | Replaced by the targeted abuse-case tests above |
 | Signed images | **Not implemented** | SBOM is generated; images are not signed |

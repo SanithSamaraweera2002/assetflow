@@ -16,7 +16,7 @@ Base path `/api/v1`. JSON only (`application/json`; errors `application/problem+
 | Triage | `GET /tickets/{id}/triage`, `POST /tickets/{id}/triage/{suggestion_id}/accept` / `/reject` |
 | Reports | `GET /reports/asset-state-counts`, `/ticket-volume`, `/sla`, `/mttr`, `/warranty-forecast`, `/depreciation`, `/utilisation` |
 | Audit | `GET /audit`, `GET /audit/verify` |
-| Ops | `GET /health/live`, `GET /health/ready` (unversioned, outside `/api/v1`), `GET /metrics` (network-restricted) |
+| Ops | `GET /health/live`, `GET /health/ready` (unversioned, outside `/api/v1`), `GET /metrics` (bearer token from `AF_METRICS_TOKEN`; 404 when unset; not in the OpenAPI schema) |
 
 Principles: nouns for resources; **commands as sub-resources** for state changes (`/transitions`, `/assignments`) so rules and audit are explicit; no verbs in collection paths; `PATCH` uses JSON Merge Patch semantics on a whitelist of mutable fields (never `state`, `tenant_id`, `version`).
 

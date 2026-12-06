@@ -1,6 +1,7 @@
 """Audit trail: write entries (inside the caller's transaction), list them, verify the chain."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -61,6 +62,24 @@ class VerifyResult:
     ok: bool
     checked: int
     first_broken_seq: int | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Anchor:
+    """A tenant's newest chain link: small enough to keep where the database cannot reach."""
+
+    tenant_id: UUID
+    seq: int
+    row_hash: str  # hex
+    occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorCheck:
+    tenant_id: UUID
+    seq: int
+    ok: bool
     reason: str | None = None
 
 
@@ -167,6 +186,49 @@ class AuditService:
                     last_seq = row.seq
                     checked += 1
         return VerifyResult(True, checked)
+
+    async def tenant_ids(self) -> Sequence[UUID]:
+        async with self._uow(None) as uow:
+            rows = (await uow.session.execute(text("SELECT af_tenant_ids() AS id"))).all()
+        return [r.id for r in rows]
+
+    async def anchor(self, tenant_id: UUID) -> Anchor | None:
+        """Latest (seq, row_hash) of a tenant's chain, or None when it has no entries yet."""
+        async with self._uow(tenant_id) as uow:
+            row = (
+                await uow.session.execute(
+                    text(
+                        "SELECT seq, row_hash, occurred_at FROM audit_log "
+                        "WHERE tenant_id = :t ORDER BY seq DESC LIMIT 1"
+                    ),
+                    {"t": tenant_id},
+                )
+            ).first()
+        if row is None:
+            return None
+        return Anchor(tenant_id, row.seq, bytes(row.row_hash).hex(), row.occurred_at)
+
+    async def anchors(self) -> Sequence[Anchor]:
+        found = [await self.anchor(t) for t in await self.tenant_ids()]
+        return [a for a in found if a is not None]
+
+    async def check_anchor(self, tenant_id: UUID, seq: int, row_hash: str) -> AnchorCheck:
+        """The stored chain must still contain the anchored link, and be intact up to it."""
+        async with self._uow(tenant_id) as uow:
+            row = (
+                await uow.session.execute(
+                    text("SELECT row_hash FROM audit_log WHERE tenant_id = :t AND seq = :s"),
+                    {"t": tenant_id, "s": seq},
+                )
+            ).first()
+        if row is None:
+            return AnchorCheck(tenant_id, seq, False, "anchored entry is missing (log truncated)")
+        if bytes(row.row_hash).hex() != row_hash:
+            return AnchorCheck(tenant_id, seq, False, "anchored entry was rewritten")
+        chain = await self.verify(tenant_id, to_seq=seq)
+        if not chain.ok:
+            return AnchorCheck(tenant_id, seq, False, f"chain broken at {chain.first_broken_seq}")
+        return AnchorCheck(tenant_id, seq, True)
 
 
 def _check_row(tenant_id: UUID, row: Any, last_seq: int, expected_prev: bytes | None) -> str | None:

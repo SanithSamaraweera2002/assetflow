@@ -28,6 +28,7 @@ from assetflow.modules.triage.domain import (
 )
 from assetflow.modules.triage.providers import ProviderError, ProviderResult, TriageProvider
 from assetflow.platform.db.uow import UowFactory
+from assetflow.platform.metrics import METRICS
 
 log = structlog.get_logger()
 
@@ -192,7 +193,10 @@ class TriageService:
                     "to": result.tokens_out if result else None,
                 },
             )
-            return bool(stored.rowcount)  # type: ignore[attr-defined]
+            created = bool(stored.rowcount)  # type: ignore[attr-defined]
+        if created:
+            METRICS.triage_suggestions.labels(outcome.source).inc()
+        return created
 
     async def get(self, tenant_id: UUID, ticket_id: UUID) -> SuggestionView:
         async with self._uow(tenant_id) as uow:

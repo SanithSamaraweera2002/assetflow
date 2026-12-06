@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     argon2_parallelism: int = Field(default=4, ge=1, le=16)
     hash_concurrency: int = Field(default=4, ge=1, le=64)
 
+    # Prometheus scrape token: /metrics answers 404 unless one is set. Worker port 0 = no endpoint.
+    metrics_token: SecretStr | None = None
+    worker_metrics_port: int = Field(default=9100, ge=0, le=65535)
+
     # Ticket triage. Without a key the keyword rules are used; the key is never logged.
     triage_provider: Literal["rules", "gemini"] = "rules"
     gemini_api_key: SecretStr | None = None
@@ -61,6 +65,15 @@ class Settings(BaseSettings):
     triage_confidence_threshold: float = Field(default=0.75, ge=0, le=1)
     triage_timeout_s: float = Field(default=15.0, gt=0, le=60)
     triage_min_interval_s: float = Field(default=4.0, ge=0, le=60)  # 15 requests a minute
+
+    @field_validator("metrics_token", mode="before")
+    @classmethod
+    def _check_metrics_token(cls, value: object) -> object:
+        if value is None or value == "":
+            return None  # unset (compose passes an empty string): the endpoint stays off
+        if isinstance(value, str) and len(value) < 16:
+            raise ValueError("must be at least 16 characters")
+        return value
 
     @field_validator("database_url", "migration_database_url")
     @classmethod

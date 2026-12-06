@@ -75,3 +75,13 @@ def test_gemini_needs_a_non_blank_key(make_settings: Callable[..., Settings]) ->
     with pytest.raises(ValueError, match="gemini_api_key"):
         make_settings(triage_provider="gemini", gemini_api_key="  ")
     assert make_settings(triage_provider="gemini", gemini_api_key="k").triage_provider == "gemini"
+
+
+def test_metrics_token_is_off_when_empty_and_must_be_long_when_set(
+    make_settings: Callable[..., Settings],
+) -> None:
+    assert make_settings(metrics_token="").metrics_token is None
+    assert make_settings().metrics_token is None
+    with pytest.raises(Exception, match="at least 16"):
+        make_settings(metrics_token="short")
+    assert make_settings(metrics_token="x" * 16).metrics_token is not None

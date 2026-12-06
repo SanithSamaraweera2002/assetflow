@@ -14,6 +14,7 @@ from uuid import UUID
 import structlog
 from procrastinate import App, BaseRetryStrategy, PsycopgConnector, RetryDecision
 from procrastinate.jobs import Job
+from prometheus_client import start_http_server
 from sqlalchemy import text
 
 from assetflow.container import Container, build_container
@@ -21,6 +22,7 @@ from assetflow.modules.notifications.api import CONSUMER as NOTIFICATIONS
 from assetflow.modules.notifications.api import NotificationService
 from assetflow.modules.tickets.api import ticket_brief
 from assetflow.platform.config import Settings, load_settings
+from assetflow.platform.metrics import METRICS
 from assetflow.platform.resources import build_resources, close_resources
 
 log = structlog.get_logger()
@@ -30,6 +32,7 @@ RELAY_BATCH = 100
 RELAY_INTERVAL_S = 1.0
 SWEEP_INTERVAL_S = 30.0
 PURGE_INTERVAL_S = 3600.0
+ANCHOR_INTERVAL_S = 86400.0
 
 
 class JitteredBackoff(BaseRetryStrategy):
@@ -108,6 +111,7 @@ def register(app: App) -> None:
     async def deliver_event(event_id: str, tenant_id: str) -> None:
         handled = await deliver(UUID(event_id), UUID(tenant_id))
         await triage_new_ticket(UUID(event_id), UUID(tenant_id))
+        METRICS.events_delivered.labels(str(handled).lower()).inc()
         log.info("event_delivered", event_id=event_id, first_delivery=handled)
 
 
@@ -122,6 +126,7 @@ async def relay_once(app: App, limit: int = RELAY_BATCH) -> int:
         ).all()
     if not rows:
         return 0
+    METRICS.outbox_relayed.inc(len(rows))
     for row in rows:
         await app.configure_task("deliver_event").defer_async(
             event_id=str(row.id), tenant_id=str(row.tenant_id)
@@ -147,13 +152,35 @@ async def purge_once() -> int:
     return int(sum(row))
 
 
+async def sweep_once() -> int:
+    marked = int(await container().sla.sweep(ticket_brief))
+    METRICS.sla_breaches.inc(marked)
+    return marked
+
+
+async def anchor_once() -> int:
+    """Log each tenant's newest audit link. Logs live outside the database, so a rewrite shows."""
+    anchors = await container().audit.anchors()
+    for a in anchors:
+        log.info(
+            "audit_anchor",
+            tenant_id=str(a.tenant_id),
+            seq=a.seq,
+            row_hash=a.row_hash,
+            entry_at=a.occurred_at.isoformat(),
+        )
+    return len(anchors)
+
+
 async def _loop(name: str, interval_s: float, step: Any) -> None:
     while True:
         try:
             done = await step()
+            METRICS.loop_runs.labels(name, "ok").inc()
             if done:
                 log.info(name, count=done)
         except Exception:
+            METRICS.loop_runs.labels(name, "error").inc()
             log.exception(f"{name}_failed")
         await asyncio.sleep(interval_s)
 
@@ -165,16 +192,13 @@ async def run(settings: Settings | None = None) -> None:
     _container = build_container(settings, resources)
     app = make_app(settings)
     register(app)
+    if settings.worker_metrics_port:
+        start_http_server(settings.worker_metrics_port, registry=METRICS.registry)
     background = [
         asyncio.create_task(_loop("outbox_relayed", RELAY_INTERVAL_S, lambda: relay_once(app))),
-        asyncio.create_task(
-            _loop(
-                "sla_breaches_marked",
-                SWEEP_INTERVAL_S,
-                lambda: container().sla.sweep(ticket_brief),
-            )
-        ),
+        asyncio.create_task(_loop("sla_breaches_marked", SWEEP_INTERVAL_S, sweep_once)),
         asyncio.create_task(_loop("expired_rows_purged", PURGE_INTERVAL_S, purge_once)),
+        asyncio.create_task(_loop("audit_anchors_logged", ANCHOR_INTERVAL_S, anchor_once)),
     ]
     try:
         async with app.open_async():

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from assetflow.platform.config import Settings
 from assetflow.platform.errors import install_error_handlers
+from assetflow.platform.metrics import MetricsMiddleware
 from assetflow.platform.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 
 _ALLOWED_HEADERS = [
@@ -40,3 +41,4 @@ def install_http_stack(app: FastAPI, settings: Settings) -> None:
         max_age=600,
     )
     app.add_middleware(RequestContextMiddleware, hsts=settings.hsts_enabled)
+    app.add_middleware(MetricsMiddleware)  # outermost: also counts requests the others reject

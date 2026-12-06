@@ -11,7 +11,9 @@ An IT asset and service-request management API. Organisations track hardware and
 | Identity and access (login, refresh rotation, roles, user management) | Done |
 | Multi-tenancy with PostgreSQL row-level security | Done |
 | Assets: lifecycle state machine, assignment history, optimistic concurrency, idempotent writes | Done |
-| Hash-chained audit log with a verification endpoint | Done |
+| Hash-chained audit log with a verification endpoint and external anchors | Done |
+| Teams, maintenance records, licence seats | Done |
+| Prometheus metrics (requests, pool, queue lag, worker jobs) | Done |
 | Service requests (tickets): state machine, comments, attachment metadata, business-hours SLAs | Done |
 | Background worker: transactional outbox, retrying consumers, in-app notifications | Done |
 | Reports (asset counts, utilisation, warranty forecast, depreciation, ticket volume, SLA, MTTR) | Done |
@@ -25,7 +27,9 @@ An IT asset and service-request management API. Organisations track hardware and
 - **Tenant isolation:** every tenant table has forced row-level security. The API connects as a restricted database role that cannot bypass it, and refuses to start otherwise.
 - **Asset lifecycle:** `procured → in_stock ⇄ assigned`, `in_repair`, `retired → disposed`. The rules are enforced in the domain code, the API, and the database (triggers and constraints), with a test that keeps the Python and SQL copies identical.
 - **Safe writes:** `ETag`/`If-Match` optimistic concurrency, `Idempotency-Key` on create and state-changing commands, keyset pagination with signed cursors.
-- **Audit trail:** append-only, per-tenant SHA-256 hash chain written by the database in the same transaction as the change; `GET /api/v1/audit/verify` recomputes the chain independently and reports the first broken entry.
+- **Teams, maintenance and licences:** staff group into teams; new tickets and SLA breaches notify the owning team (or the admins). Maintenance records open and close repairs and inspections, moving the asset to and from `in_repair`. Licence seats are capped by the database, whoever writes.
+- **Audit trail:** append-only, per-tenant SHA-256 hash chain written by the database in the same transaction as the change; `GET /api/v1/audit/verify` recomputes the chain independently and reports the first broken entry. A chain on its own cannot show a rewrite by someone who recomputes every hash, so `python -m assetflow.cli audit-anchor` prints each tenant's newest link (the worker also logs them daily); keep those lines somewhere the database cannot reach and run `audit-check <file>` later to confirm the live chain still contains them.
+- **Metrics:** set `AF_METRICS_TOKEN` (16+ characters) and scrape `GET /metrics` on the API with `Authorization: Bearer <token>`; without it the endpoint answers 404. It exposes request counts and durations by route template, database pool use, queue lag and, on the worker's port 9100 (inside the Compose network only), job and triage counters. No label holds a tenant, user or id.
 - **Service requests:** `new → triaged → in_progress ⇄ waiting → resolved → closed`, enforced in the domain code, the API and the database. Requesters raise and follow their own tickets, answer questions, reopen or accept a fix; staff triage and work them. Internal comments are never shown to requesters.
 - **Triage suggestions:** when a ticket is created, the worker proposes a category, priority and assignee. By default a keyword classifier does this; set `AF_TRIAGE_PROVIDER=gemini` and `AF_GEMINI_API_KEY` to use Gemini instead. Contact details are redacted before text leaves the process, the model has no tools, its answer must pass strict validation (assignee must be one the code offered, minimum confidence), and any failure falls back to the rules. Staff apply or dismiss the suggestion; nothing changes a ticket on its own. Use synthetic data only on the free tier.
 - **SLAs:** per-priority response and resolution targets counted in business hours (tenant calendar, time zone, holidays). Clocks pause while a ticket is `waiting`, resume on reopen, and rescale when the priority changes. A worker sweep records breaches.
