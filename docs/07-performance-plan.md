@@ -63,3 +63,29 @@ Caveat: load generator and server share one laptop, so absolute numbers are indi
 
 ## 9. Reliability measures that affect performance
 Timeouts on every outbound call (connect 2 s, read 10 s for LLM), retries with jitter only on idempotent calls, circuit breaker around Gemini, health endpoints (`live` = process up, `ready` = DB + Redis + migrations current), graceful shutdown (stop accepting, drain ≤ 30 s, close pools).
+
+## 9. Measured results (2026-12-06, hardening review)
+
+Method: `scripts/perf_explain.py` creates a throwaway database, loads one tenant with 100,000 tickets (about 60,000 resolved or closed, with 120,000 SLA clocks), 33,000 assets, 215 users, 100,000 audit entries and 50,000 notifications, then calls the real services as the restricted application role (row-level security on) and records wall time per call (15 runs after a warm-up, in process, no HTTP) plus `EXPLAIN (ANALYZE, BUFFERS)` of every SELECT. Hardware: a developer laptop, PostgreSQL 18 in Docker. This measures database and service time only; it is **not** a k6 load test, and no concurrency, network, serialisation or auth cost is included.
+
+| Call | p50 | Plan |
+|---|---|---|
+| Tickets, first page (50) | 6.9 ms | Backward index scan on `ix_tickets_created`, 0.2 ms in the database |
+| Tickets, filtered by state | 6.3 ms | `ix_tickets_state` |
+| Assets, first page | 5.1 ms | index scan |
+| Audit, latest page | 4.2 ms | primary key scan |
+| Notifications, unread page | 8.9 ms | `ix_notifications_user` |
+| Report: asset counts by state | 12.0 ms | single aggregate |
+| Report: warranty forecast | 33.9 ms | two aggregates |
+| Report: depreciation | 46.2 ms | aggregate with the month arithmetic in SQL |
+| Report: ticket volume (1 year) | 60.4 ms | bitmap scan of ~100k rows, sort, aggregate |
+| Report: time to resolve | 65.0 ms | join of tickets and clocks, aggregate |
+| **Report: SLA breach rate** | **169.8 ms** | nested loop over 120,000 clocks, one ticket lookup each (about 836,000 buffer hits) |
+| Audit chain verification | 3.2 s | 101 queries of 1,000 rows, hashes recomputed in Python; linear in log size |
+
+What this says:
+- Paged lists and detail-style reads are well inside the 100 ms budget (milliseconds), and the query-budget tests already keep the statement count constant as page size grows.
+- Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, max-age=30` and ETag/304, so a repeat within 30 s does not reach the database. Options if this matters: store the ticket priority on the clock row, or maintain a summary table (ADR-0014's original design). Neither is done.
+- Audit verification is an operator action, linear in the log; 100,000 entries take about 3 s.
+- Not measured: concurrent load, ticket creation under contention (counter row and audit lock), login capacity, memory, connection-pool sizing. The k6 plan in section 8 is still a plan; k6 is not installed on this machine.
+- The sections on Redis caching and OpenTelemetry above remain design intent; neither is implemented (see the threat model's implementation table).
