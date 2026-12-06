@@ -4,6 +4,8 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -30,12 +32,46 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=10, ge=1, le=100)
     db_max_overflow: int = Field(default=10, ge=0, le=100)
     db_pool_timeout_s: float = Field(default=5.0, gt=0, le=60)
+    # Owner-role URL: used only by migrations, bootstrap and provisioning, never by the API.
+    migration_database_url: SecretStr | None = None
 
-    @field_validator("database_url")
+    jwt_private_key_pem: SecretStr
+    jwt_active_kid: str = Field(pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    jwt_retiring_public_keys: dict[str, str] = Field(default_factory=dict)
+    jwt_issuer: str = "assetflow"
+    jwt_audience: str = "assetflow-api"
+    access_token_ttl_s: int = Field(default=600, ge=30, le=3600)
+    refresh_token_ttl_s: int = Field(default=604_800, ge=300, le=2_592_000)
+    refresh_reuse_grace_s: int = Field(default=10, ge=0, le=60)
+    cookie_secure: bool = True
+    login_ip_limit_per_min: int = Field(default=10, ge=1)
+    login_identity_limit_per_min: int = Field(default=5, ge=1)
+    refresh_ip_limit_per_min: int = Field(default=30, ge=1)
+    user_limit_per_min: int = Field(default=300, ge=1)
+
+    argon2_time_cost: int = Field(default=3, ge=1, le=10)
+    argon2_memory_kib: int = Field(default=65_536, ge=1_024, le=1_048_576)
+    argon2_parallelism: int = Field(default=4, ge=1, le=16)
+    hash_concurrency: int = Field(default=4, ge=1, le=64)
+
+    @field_validator("database_url", "migration_database_url")
     @classmethod
-    def _check_database_url(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().startswith("postgresql+asyncpg://"):
+    def _check_database_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().startswith("postgresql+asyncpg://"):
             raise ValueError("must use the postgresql+asyncpg:// scheme")
+        return value
+
+    @field_validator("jwt_private_key_pem")
+    @classmethod
+    def _check_signing_key(cls, value: SecretStr) -> SecretStr:
+        try:
+            key = serialization.load_pem_private_key(
+                value.get_secret_value().replace("\\n", "\n").encode(), password=None
+            )
+        except (ValueError, TypeError):
+            raise ValueError("must be a PEM-encoded Ed25519 private key") from None
+        if not isinstance(key, Ed25519PrivateKey):
+            raise ValueError("must be an Ed25519 private key")
         return value
 
     @field_validator("redis_url")

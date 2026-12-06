@@ -15,6 +15,9 @@ dependencies = [
     "asyncpg>=0.32.0",
     "redis>=8.2.0",
     "structlog>=26.1.0",
+    "alembic>=1.20.1",
+    "pyjwt[crypto]>=2.15.1",
+    "argon2-cffi>=25.1.0",
 ]
 
 [dependency-groups]
@@ -124,3 +127,7 @@ name = "vendor clients are reached through platform adapters, not from business 
 type = "forbidden"
 source_modules = ["assetflow.modules"]
 forbidden_modules = ["redis"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true

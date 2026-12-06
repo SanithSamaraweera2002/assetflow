@@ -1,5 +1,15 @@
 name: assetflow
 
+x-app-env: &app-env
+  AF_ENV: dev
+  AF_DATABASE_URL: postgresql+asyncpg://assetflow_app:${APP_DB_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB}
+  AF_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  AF_CURSOR_HMAC_KEY: ${AF_CURSOR_HMAC_KEY:?set in .env}
+  AF_JWT_PRIVATE_KEY_PEM: ${AF_JWT_PRIVATE_KEY_PEM:?set in .env}
+  AF_JWT_ACTIVE_KID: ${AF_JWT_ACTIVE_KID:-dev-1}
+  AF_COOKIE_SECURE: ${AF_COOKIE_SECURE:-false}
+  AF_CORS_ORIGINS: ${AF_CORS_ORIGINS:-[]}
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -32,18 +42,25 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set in .env}
 
+  migrate:
+    profiles: ["app"]
+    build: .
+    command: ["python", "-m", "assetflow.cli", "db-prepare"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      <<: *app-env
+      AF_MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    restart: "no"
+
   api:
     profiles: ["app"]
     build: .
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
     environment:
-      AF_ENV: dev
-      AF_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      AF_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      AF_CURSOR_HMAC_KEY: ${AF_CURSOR_HMAC_KEY:?set in .env}
-      AF_CORS_ORIGINS: ${AF_CORS_ORIGINS:-[]}
+      <<: *app-env  # deliberately no AF_MIGRATION_DATABASE_URL: the API never gets owner credentials
     ports:
       - "127.0.0.1:8000:8000"
 

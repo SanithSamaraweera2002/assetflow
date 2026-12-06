@@ -14,6 +14,7 @@ _ALLOWED_HEADERS = [
     "If-None-Match",
     "Idempotency-Key",
     "X-Request-ID",
+    "X-AF-CSRF",
 ]
 _EXPOSED_HEADERS = [
     "ETag",
