@@ -9,6 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from assetflow.modules.assets.api import AssetState, AssetType, AssetView
 from assetflow.modules.identity.api import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, UserView
+from assetflow.modules.tickets.api import (
+    CommentVisibility,
+    TicketCategory,
+    TicketPriority,
+    TicketState,
+    TicketView,
+)
 from assetflow.platform.principal import Role
 
 Email = Annotated[
@@ -242,3 +249,178 @@ class VerifyOut(BaseModel):
     checked: int
     first_broken_seq: int | None = None
     reason: str | None = None
+
+
+# ---- tickets ----------------------------------------------------------------------------------
+
+TicketTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+TicketBody = Annotated[str, StringConstraints(strip_whitespace=True, max_length=10_000)]
+CommentBody = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)
+]
+Filename = Annotated[
+    str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,254}$")
+]
+Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+ALLOWED_CONTENT_TYPES = ("image/png", "image/jpeg", "application/pdf", "text/plain", "text/csv")
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+
+class TicketCreate(StrictModel):
+    title: TicketTitle
+    description: TicketBody = ""
+    category: TicketCategory = Field(default=TicketCategory.OTHER, strict=False)
+    priority: TicketPriority | None = Field(default=None, strict=False)
+    asset_id: UUID | None = Field(default=None, strict=False)
+    requester_id: UUID | None = Field(default=None, strict=False)
+
+
+class TicketUpdate(StrictModel):
+    title: TicketTitle | None = None
+    description: TicketBody | None = None
+    category: TicketCategory | None = Field(default=None, strict=False)
+    priority: TicketPriority | None = Field(default=None, strict=False)
+    assignee_id: UUID | None = Field(default=None, strict=False)
+    asset_id: UUID | None = Field(default=None, strict=False)
+
+    @model_validator(mode="after")
+    def _validate(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("provide at least one field to change")
+        for name in ("title", "description", "category", "priority"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class TicketTransitionRequest(StrictModel):
+    to_state: TicketState = Field(strict=False)
+    reason: Reason | None = None
+
+
+class CommentCreate(StrictModel):
+    body: CommentBody
+    visibility: CommentVisibility = Field(default=CommentVisibility.PUBLIC, strict=False)
+
+
+class AttachmentCreate(StrictModel):
+    filename: Filename
+    content_type: Literal["image/png", "image/jpeg", "application/pdf", "text/plain", "text/csv"]
+    size_bytes: int = Field(ge=1, le=MAX_ATTACHMENT_BYTES)
+    sha256: Sha256
+
+
+class TicketsQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: int = Field(default=50, ge=1, le=200)
+    cursor: str | None = Field(default=None, max_length=1024)
+    sort: Literal["created_at", "-created_at"] = "-created_at"
+    assignee_id: UUID | None = None
+    state: TicketState | None = None
+    priority: TicketPriority | None = None
+    category: TicketCategory | None = None
+
+
+class ClockOut(BaseModel):
+    target: Literal["response", "resolution"]
+    state: Literal["pending", "running", "paused", "stopped"]
+    due_at: datetime | None
+    remaining_seconds: int
+    breached_at: datetime | None
+
+
+class TicketOut(BaseModel):
+    id: UUID
+    number: int
+    number_label: str
+    requester_id: UUID
+    assignee_id: UUID | None
+    asset_id: UUID | None
+    title: str
+    description: str
+    category: TicketCategory
+    priority: TicketPriority
+    state: TicketState
+    resolved_at: datetime | None
+    closed_at: datetime | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    sla: list[ClockOut]
+
+    @classmethod
+    def from_view(cls, view: TicketView) -> Self:
+        return cls.model_validate(view, from_attributes=True)
+
+
+class TicketEventOut(BaseModel):
+    id: UUID
+    from_state: TicketState | None
+    to_state: TicketState
+    actor_id: UUID
+    reason: str | None
+    occurred_at: datetime
+
+
+class CommentOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    author_id: UUID
+    body: str
+    visibility: CommentVisibility
+    created_at: datetime
+
+
+class AttachmentOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    uploaded_by: UUID
+    filename: str
+    content_type: str
+    size_bytes: int
+    sha256: str
+    storage_key: str
+    created_at: datetime
+
+
+class NotificationOut(BaseModel):
+    id: UUID
+    kind: str
+    ticket_id: UUID | None
+    message: str
+    created_at: datetime
+    read_at: datetime | None
+
+
+class NotificationsQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: int = Field(default=50, ge=1, le=200)
+    cursor: str | None = Field(default=None, max_length=1024)
+    unread_only: bool = False
+
+
+class CalendarIn(StrictModel):
+    tz: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    weekly_hours: dict[str, list[list[str]]]
+    holidays: list[tuple[date, Annotated[str, StringConstraints(min_length=1, max_length=100)]]] = (
+        Field(default_factory=list, strict=False, max_length=400)
+    )
+
+
+class CalendarOut(BaseModel):
+    tz: str
+    weekly_hours: dict[str, list[list[str]]]
+    holidays: list[tuple[date, str]]
+    version: int
+
+
+class PolicyOut(BaseModel):
+    priority: Literal["critical", "high", "medium", "low"]
+    response_minutes: int = Field(ge=1, le=525_600)
+    resolution_minutes: int = Field(ge=1, le=525_600)
+
+
+class PoliciesIn(StrictModel):
+    policies: list[PolicyOut] = Field(min_length=4, max_length=4)

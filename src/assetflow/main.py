@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 
 from assetflow import __version__
-from assetflow.api import assets, audit, auth, health, users
+from assetflow.api import assets, audit, auth, health, notifications, sla, tickets, users
 from assetflow.api.errors import install_domain_error_handlers
 from assetflow.container import build_container
 from assetflow.platform.config import Settings, load_settings
@@ -50,4 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users.router)
     app.include_router(assets.router)
     app.include_router(audit.router)
+    app.include_router(tickets.router)
+    app.include_router(notifications.router)
+    app.include_router(sla.router)
     return app

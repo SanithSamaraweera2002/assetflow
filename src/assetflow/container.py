@@ -12,9 +12,13 @@ from assetflow.modules.identity.api import (
     TokenService,
     UserService,
 )
+from assetflow.modules.notifications.api import NotificationService
+from assetflow.modules.sla.api import SlaService
+from assetflow.modules.tickets.api import TicketService
 from assetflow.platform.config import Settings
 from assetflow.platform.db.uow import UowFactory, make_uow_factory
 from assetflow.platform.pagination import CursorCodec
+from assetflow.platform.principal import Role
 from assetflow.platform.ratelimit import RateLimiter
 from assetflow.platform.resources import Resources
 
@@ -28,6 +32,9 @@ class Container:
     users: UserService
     assets: AssetService
     audit: AuditService
+    sla: SlaService
+    tickets: TicketService
+    notifications: NotificationService
     tokens: TokenService
     cursors: CursorCodec
     limiter: RateLimiter
@@ -58,6 +65,14 @@ def build_container(settings: Settings, resources: Resources) -> Container:
         except NotFoundError:
             return False
 
+    async def is_staff(tenant_id: UUID, user_id: UUID) -> bool:
+        try:
+            user = await users.get(tenant_id, user_id)
+        except NotFoundError:
+            return False
+        return user.is_active and user.role in (Role.ADMIN, Role.TECHNICIAN)
+
+    sla = SlaService(uow_factory=uow_factory)
     return Container(
         settings=settings,
         resources=resources,
@@ -74,6 +89,15 @@ def build_container(settings: Settings, resources: Resources) -> Container:
             uow_factory=uow_factory, cursors=cursors, assignee_check=assignee_is_active
         ),
         audit=AuditService(uow_factory=uow_factory, cursors=cursors),
+        sla=sla,
+        tickets=TicketService(
+            uow_factory=uow_factory,
+            cursors=cursors,
+            sla=sla,
+            staff_check=is_staff,
+            user_check=assignee_is_active,
+        ),
+        notifications=NotificationService(uow_factory=uow_factory, cursors=cursors),
         tokens=tokens,
         cursors=cursors,
         limiter=RateLimiter(resources.redis),

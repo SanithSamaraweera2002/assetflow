@@ -46,6 +46,27 @@ EXPECTED: dict[str, frozenset[Role]] = {
     "audit_list": READERS,
     "audit_verify": READERS,
 }
+RAISERS = frozenset({Role.ADMIN, Role.TECHNICIAN, Role.REQUESTER})
+
+TICKET_EXPECTED: dict[str, frozenset[Role]] = {
+    "tickets_list": ALL,
+    "tickets_get": ALL,
+    "tickets_create": RAISERS,
+    "tickets_update": STAFF_WRITE,
+    "tickets_transition": RAISERS,
+    "tickets_events": ALL,
+    "comments_list": ALL,
+    "comments_create": RAISERS,
+    "attachments_list": ALL,
+    "attachments_create": RAISERS,
+    "notifications_list": ALL,
+    "notifications_read": ALL,
+    "sla_calendar_get": STAFF_READ,
+    "sla_calendar_put": ADMIN,
+    "sla_policies_get": STAFF_READ,
+    "sla_policies_put": ADMIN,
+}
+EXPECTED.update(TICKET_EXPECTED)
 PUBLIC_API_OPERATIONS = {"auth_login", "auth_refresh", "auth_logout", "auth_jwks"}
 
 
@@ -96,6 +117,22 @@ def test_policy_table_matches_the_hand_written_matrix() -> None:
         "assets_assignments": Action.ASSIGNMENT_LIST,
         "audit_list": Action.AUDIT_LIST,
         "audit_verify": Action.AUDIT_VERIFY,
+        "tickets_list": Action.TICKET_LIST,
+        "tickets_get": Action.TICKET_READ,
+        "tickets_create": Action.TICKET_CREATE,
+        "tickets_update": Action.TICKET_UPDATE,
+        "tickets_transition": Action.TICKET_TRANSITION,
+        "tickets_events": Action.TICKET_EVENTS,
+        "comments_list": Action.COMMENT_LIST,
+        "comments_create": Action.COMMENT_CREATE,
+        "attachments_list": Action.ATTACHMENT_LIST,
+        "attachments_create": Action.ATTACHMENT_CREATE,
+        "notifications_list": Action.NOTIFICATION_LIST,
+        "notifications_read": Action.NOTIFICATION_READ,
+        "sla_calendar_get": Action.SLA_READ,
+        "sla_calendar_put": Action.SLA_WRITE,
+        "sla_policies_get": Action.SLA_READ,
+        "sla_policies_put": Action.SLA_WRITE,
     }
     for operation, action in by_operation.items():
         assert RULES[action].roles == EXPECTED[operation], operation
@@ -116,7 +153,12 @@ async def test_every_role_gets_exactly_the_access_the_matrix_says(
     for method, path, operation_id, action in await _operations(client):
         if action == "public":
             continue
-        url = path.replace("{user_id}", str(uuid4())).replace("{asset_id}", str(uuid4()))
+        url = (
+            path.replace("{user_id}", str(uuid4()))
+            .replace("{asset_id}", str(uuid4()))
+            .replace("{ticket_id}", str(uuid4()))
+            .replace("{notification_id}", str(uuid4()))
+        )
         anonymous = await client.request(method, url, json={})
         assert anonymous.status_code == 401, f"anonymous {operation_id}"
         for role, token in tokens.items():

@@ -25,6 +25,20 @@ class Action(StrEnum):
     ASSIGNMENT_LIST = "assignment:list"
     AUDIT_LIST = "audit:list"
     AUDIT_VERIFY = "audit:verify"
+    TICKET_LIST = "ticket:list"
+    TICKET_READ = "ticket:read"
+    TICKET_CREATE = "ticket:create"
+    TICKET_UPDATE = "ticket:update"
+    TICKET_TRANSITION = "ticket:transition"
+    TICKET_EVENTS = "ticket:events"
+    COMMENT_LIST = "comment:list"
+    COMMENT_CREATE = "comment:create"
+    ATTACHMENT_LIST = "attachment:list"
+    ATTACHMENT_CREATE = "attachment:create"
+    NOTIFICATION_LIST = "notification:list"
+    NOTIFICATION_READ = "notification:read"
+    SLA_READ = "sla:read"
+    SLA_WRITE = "sla:write"
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +51,7 @@ class Rule:
 _ALL = frozenset(Role)
 _STAFF_WRITE = frozenset({Role.ADMIN, Role.TECHNICIAN})
 _STAFF_READ = frozenset({Role.ADMIN, Role.TECHNICIAN, Role.AUDITOR})
+_CAN_RAISE = frozenset({Role.ADMIN, Role.TECHNICIAN, Role.REQUESTER})
 
 RULES: dict[Action, Rule] = {
     Action.ME_READ: Rule(roles=_ALL),
@@ -57,6 +72,21 @@ RULES: dict[Action, Rule] = {
     Action.ASSIGNMENT_LIST: Rule(roles=_STAFF_READ),
     Action.AUDIT_LIST: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR})),
     Action.AUDIT_VERIFY: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR})),
+    # Requesters act only on their own tickets; the service hides everyone else's (404).
+    Action.TICKET_LIST: Rule(roles=_ALL),
+    Action.TICKET_READ: Rule(roles=_ALL),
+    Action.TICKET_CREATE: Rule(roles=_CAN_RAISE, privileged=True),
+    Action.TICKET_UPDATE: Rule(roles=_STAFF_WRITE, privileged=True),
+    Action.TICKET_TRANSITION: Rule(roles=_CAN_RAISE, privileged=True),
+    Action.TICKET_EVENTS: Rule(roles=_ALL),
+    Action.COMMENT_LIST: Rule(roles=_ALL),
+    Action.COMMENT_CREATE: Rule(roles=_CAN_RAISE, privileged=True),
+    Action.ATTACHMENT_LIST: Rule(roles=_ALL),
+    Action.ATTACHMENT_CREATE: Rule(roles=_CAN_RAISE, privileged=True),
+    Action.NOTIFICATION_LIST: Rule(roles=_ALL),
+    Action.NOTIFICATION_READ: Rule(roles=_ALL),
+    Action.SLA_READ: Rule(roles=_STAFF_READ),
+    Action.SLA_WRITE: Rule(roles=frozenset({Role.ADMIN}), privileged=True),
 }
 
 

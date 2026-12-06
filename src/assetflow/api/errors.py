@@ -20,6 +20,15 @@ from assetflow.modules.identity.api import (
     RefreshInProgressError,
     StaleVersionError,
 )
+from assetflow.modules.sla.api import CalendarError
+from assetflow.modules.tickets.api import (
+    AssigneeRequiredError,
+    FieldForbiddenError,
+    IllegalTicketTransitionError,
+    InvalidReferenceError,
+    TicketClosedError,
+    TransitionNotPermittedError,
+)
 from assetflow.platform.errors import problem_response
 from assetflow.platform.idempotency import IdempotencyInProgressError, IdempotencyKeyReuseError
 from assetflow.platform.pagination import InvalidCursorError
@@ -85,6 +94,17 @@ async def _illegal_transition(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+def _status(
+    status: int, code: str, title: str, detail: str
+) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
+    async def handler(request: Request, _: Exception) -> JSONResponse:
+        return problem_response(
+            status=status, code=code, title=title, detail=detail, request=request
+        )
+
+    return handler
+
+
 def _conflict(
     code: str, title: str, detail: str
 ) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
@@ -125,6 +145,50 @@ async def _in_progress(request: Request, _: Exception) -> JSONResponse:
     )
 
 
+async def _illegal_ticket_transition(request: Request, exc: Exception) -> JSONResponse:
+    err = cast(IllegalTicketTransitionError, exc)
+    return problem_response(
+        status=409,
+        code="ticket.illegal_transition",
+        title="Illegal state transition",
+        detail=f"Ticket in state '{err.from_state}' cannot move to '{err.to_state}'.",
+        request=request,
+        extra={"allowed_transitions": [str(s) for s in err.allowed]},
+    )
+
+
+async def _field_forbidden(request: Request, exc: Exception) -> JSONResponse:
+    err = cast(FieldForbiddenError, exc)
+    return problem_response(
+        status=403,
+        code="ticket.field_forbidden",
+        title="Forbidden",
+        detail=f"Your role may not set '{err.field}'.",
+        request=request,
+    )
+
+
+async def _invalid_reference(request: Request, exc: Exception) -> JSONResponse:
+    err = cast(InvalidReferenceError, exc)
+    return problem_response(
+        status=422,
+        code="ticket.invalid_reference",
+        title="Invalid reference",
+        detail=f"'{err.field}' does not refer to a valid record in this tenant.",
+        request=request,
+    )
+
+
+async def _invalid_sla_configuration(request: Request, exc: Exception) -> JSONResponse:
+    return problem_response(
+        status=422,
+        code="sla.invalid_configuration",
+        title="Invalid SLA configuration",
+        detail=str(exc),
+        request=request,
+    )
+
+
 def install_domain_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthError, _auth)
     app.add_exception_handler(NotFoundError, _not_found)
@@ -153,3 +217,25 @@ def install_domain_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(InvalidAssigneeError, _invalid_assignee)
     app.add_exception_handler(IdempotencyKeyReuseError, _key_reuse)
     app.add_exception_handler(IdempotencyInProgressError, _in_progress)
+    app.add_exception_handler(IllegalTicketTransitionError, _illegal_ticket_transition)
+    app.add_exception_handler(FieldForbiddenError, _field_forbidden)
+    app.add_exception_handler(InvalidReferenceError, _invalid_reference)
+    app.add_exception_handler(CalendarError, _invalid_sla_configuration)
+    app.add_exception_handler(
+        TransitionNotPermittedError,
+        _status(
+            403, "ticket.transition_forbidden", "Forbidden", "Your role may not make this move."
+        ),
+    )
+    app.add_exception_handler(
+        AssigneeRequiredError,
+        _conflict(
+            "ticket.assignee_required",
+            "Assignee required",
+            "Assign the ticket before starting work.",
+        ),
+    )
+    app.add_exception_handler(
+        TicketClosedError,
+        _conflict("ticket.closed", "Ticket is closed", "Closed tickets cannot be changed."),
+    )

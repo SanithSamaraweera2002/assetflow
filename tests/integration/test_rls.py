@@ -133,6 +133,11 @@ async def test_repository_without_tenant_filter_still_returns_only_own_tenant(
     assert {row.tenant_id for row in rows} == {a.tenant_id}
 
 
+# The outbox is read across tenants by SECURITY DEFINER functions that run as the table owner
+# (the relay has no tenant to bind). RLS still applies to the app role, which is what matters.
+NOT_FORCED = {"outbox_events"}
+
+
 async def test_every_tenant_scoped_table_has_forced_rls(app_engine: AsyncEngine) -> None:
     async with app_engine.connect() as conn:
         rows = (
@@ -149,6 +154,8 @@ async def test_every_tenant_scoped_table_has_forced_rls(app_engine: AsyncEngine)
     assert {r.relname for r in rows} >= {"users", "refresh_tokens"}
     for row in rows:
         assert row.relrowsecurity, f"{row.relname}: RLS not enabled"
+        if row.relname in NOT_FORCED:
+            continue
         assert row.relforcerowsecurity, f"{row.relname}: RLS not forced"
 
 
