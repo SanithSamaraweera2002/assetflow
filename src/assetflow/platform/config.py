@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     # Ticket triage. Without a key the keyword rules are used; the key is never logged.
     triage_provider: Literal["rules", "gemini"] = "rules"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = Field(default="gemini-2.5-flash", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    gemini_model: str = Field(default="gemini-3.1-flash-lite", pattern=r"^[A-Za-z0-9._-]{1,64}$")
     triage_confidence_threshold: float = Field(default=0.75, ge=0, le=1)
     triage_timeout_s: float = Field(default=15.0, gt=0, le=60)
     triage_min_interval_s: float = Field(default=4.0, ge=0, le=60)  # 15 requests a minute

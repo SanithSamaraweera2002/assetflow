@@ -50,7 +50,7 @@ async def run_live(rows: list[dict[str, str]]) -> tuple[list[tuple[str, str]], d
         sys.exit("set AF_GEMINI_API_KEY to run --live")
     provider = GeminiProvider(
         api_key=key,
-        model=os.environ.get("AF_GEMINI_MODEL", "gemini-2.5-flash"),
+        model=os.environ.get("AF_GEMINI_MODEL", "gemini-3.1-flash-lite"),
         timeout_s=30,
         min_interval_s=4.5,
     )
