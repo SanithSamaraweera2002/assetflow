@@ -53,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="assetflow")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("db-prepare", help="create the app role and run migrations")
+    sub.add_parser("worker", help="run the outbox relay, event consumers and SLA sweep")
     tenant = sub.add_parser("tenant-create", help="create a tenant with its first admin")
     tenant.add_argument("--slug", required=True)
     tenant.add_argument("--name", required=True)
@@ -61,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     settings = load_settings()
     if args.command == "db-prepare":
         _db_prepare(settings)
+    elif args.command == "worker":
+        from assetflow.worker import run  # noqa: PLC0415 - keep CLI start-up light
+
+        asyncio.run(run(settings))
     else:
         _tenant_create(settings, args.slug, args.name, args.admin_email)
     return 0

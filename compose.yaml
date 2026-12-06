@@ -64,5 +64,15 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
 
+  worker:
+    profiles: ["app"]
+    build: .
+    command: ["python", "-m", "assetflow.cli", "worker"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    environment:
+      <<: *app-env  # same least-privilege role as the API: no owner credentials
+
 volumes:
   pgdata:
