@@ -85,7 +85,24 @@ Method: `scripts/perf_explain.py` creates a throwaway database, loads one tenant
 
 What this says:
 - Paged lists and detail-style reads are well inside the 100 ms budget (milliseconds), and the query-budget tests already keep the statement count constant as page size grows.
-- Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, max-age=30` and ETag/304, so a repeat within 30 s does not reach the database. Options if this matters: store the ticket priority on the clock row, or maintain a summary table (ADR-0014's original design). Neither is done.
+- Four reports take 46 to 170 ms at this size. Only the SLA report is over the 100 ms p95 target for reports (section 1). Its cost is the join from every clock to its ticket for the priority; the reports are live aggregates with `Cache-Control: private, max-age=30` and ETag/304, so a repeat within 30 s does not reach the database. This was fixed in migration 0008 (see the next section).
 - Audit verification is an operator action, linear in the log; 100,000 entries take about 3 s.
 - Not measured: concurrent load, ticket creation under contention (counter row and audit lock), login capacity, memory, connection-pool sizing. The k6 plan in section 8 is still a plan; k6 is not installed on this machine.
 - The sections on Redis caching and OpenTelemetry above remain design intent; neither is implemented (see the threat model's implementation table).
+
+### Fix: ticket priority stored on the SLA clock (2026-12-06)
+
+Migration 0008 adds `sla_clocks.ticket_priority`, filled by a trigger when a clock is created and kept in step by a trigger when a ticket's priority changes, plus a partial covering index `ix_sla_clocks_report` on `(tenant_id, ticket_priority, target) INCLUDE (breached_at) WHERE state <> 'pending'`. The report now groups the clock table alone: one bitmap scan of 120,000 rows instead of a nested loop with a ticket lookup per clock.
+
+Same method and dataset as above, run again after the change:
+
+| Call | Before | After |
+|---|---|---|
+| **Report: SLA breach rate** | **169.8 ms** | **21.0 ms** (14 ms of execution in the database, about 2,300 buffer hits against about 836,000) |
+| Report: time to resolve | 65.0 ms | 49.2 ms |
+| Report: ticket volume (1 year) | 60.4 ms | 80.5 ms |
+| Report: asset counts by state | 12.0 ms | 18.0 ms |
+
+Every report is now under the 100 ms p95 target for this single-user, in-process measurement. The small movements in the other rows are run-to-run noise on a laptop (the stack was also running); they did not change plans. Audit chain verification measured 0.6 s in this run against 3.2 s earlier; the cause was not investigated, so treat the earlier figure as the cautious one.
+
+A note on the measuring script: its first run after this change failed with a statement timeout in the time-to-resolve query. The cause was stale planner statistics (the seed data was written after autovacuum last sampled the table, and the script's `ANALYZE` ran as the application role, which cannot analyse tables it does not own), not the migration. The script now runs `ANALYZE` as the owner after seeding, so results no longer depend on autovacuum timing.
