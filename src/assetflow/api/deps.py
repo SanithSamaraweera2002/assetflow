@@ -1,5 +1,6 @@
 """Request dependencies: authentication, authorisation (policy), rate limiting, CSRF guard."""
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlsplit
@@ -10,6 +11,7 @@ from fastapi import Depends, Request, Response
 from assetflow.container import Container
 from assetflow.modules.identity.api import InvalidTokenError
 from assetflow.platform.errors import ProblemError
+from assetflow.platform.idempotency import IdempotencyRequest, hash_request
 from assetflow.platform.policy import RULES, Action, can
 from assetflow.platform.principal import Principal
 from assetflow.platform.ratelimit import RateLimiterUnavailableError, RateLimitResult
@@ -124,6 +126,42 @@ def _uuid_or_none(value: object) -> UUID | None:
         return UUID(str(value)) if value is not None else None
     except ValueError:
         return None
+
+
+_IF_MATCH = re.compile(r'"v(\d{1,9})"')
+
+
+def set_etag(response: Response, version: int) -> None:
+    response.headers["ETag"] = f'"v{version}"'
+
+
+def expected_version(request: Request) -> int:
+    """Parse the required If-Match header (428 missing, 400 malformed)."""
+    raw = request.headers.get("if-match")
+    if raw is None:
+        raise ProblemError(
+            428,
+            "request.precondition_required",
+            "Precondition required",
+            "Send the current ETag in the If-Match header.",
+        )
+    match = _IF_MATCH.fullmatch(raw.strip())
+    if match is None:
+        raise ProblemError(400, "request.invalid_if_match", "Invalid If-Match header")
+    return int(match[1])
+
+
+def idempotency_request(request: Request, body: Any) -> IdempotencyRequest | None:
+    raw = request.headers.get("idempotency-key")
+    if raw is None:
+        return None
+    try:
+        key = UUID(raw.strip())
+    except ValueError:
+        raise ProblemError(
+            400, "request.invalid_idempotency_key", "Idempotency-Key must be a UUID"
+        ) from None
+    return IdempotencyRequest(key, hash_request(request.method, request.url.path, body))
 
 
 def current_principal(request: Request) -> Principal:

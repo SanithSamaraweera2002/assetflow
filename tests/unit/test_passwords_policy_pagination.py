@@ -58,10 +58,10 @@ def test_owner_rule_applies_only_to_own_record() -> None:
     assert not can(requester, Action.USER_UPDATE, owner_id=requester.user_id)
 
 
-def test_privileged_actions_are_admin_only() -> None:
+def test_privileged_actions_are_never_open_to_readers_or_requesters() -> None:
     for action, rule in RULES.items():
         if rule.privileged:
-            assert rule.roles == frozenset({Role.ADMIN}), action
+            assert rule.roles <= frozenset({Role.ADMIN, Role.TECHNICIAN}), action
 
 
 # ---- pagination cursor --------------------------------------------------------------------

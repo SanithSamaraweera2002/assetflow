@@ -81,3 +81,52 @@ async def create_user(
         headers=bearer(token),
         json={"email": email, "password": password, "display_name": "Test User", "role": role},
     )
+
+
+def if_match(version: int) -> dict[str, str]:
+    return {"If-Match": f'"v{version}"'}
+
+
+def asset_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "type": "laptop",
+        "tag": f"LT-{uuid.uuid4().hex[:8]}",
+        "name": "ThinkPad T14",
+        "serial": f"SN-{uuid.uuid4().hex[:10]}",
+        "purchase_date": "2026-01-15",
+        "purchase_cost": "1200.00",
+        "salvage_value": "100.00",
+        "useful_life_months": 36,
+        "warranty_end": "2029-01-15",
+    }
+    payload.update(overrides)
+    return payload
+
+
+async def create_asset(
+    client: httpx.AsyncClient, token: str, **overrides: object
+) -> httpx.Response:
+    return await client.post(
+        "/api/v1/assets", headers=bearer(token), json=asset_payload(**overrides)
+    )
+
+
+async def transition(
+    client: httpx.AsyncClient, token: str, asset: dict[str, object], to_state: str
+) -> httpx.Response:
+    return await client.post(
+        f"/api/v1/assets/{asset['id']}/transitions",
+        headers={**bearer(token), **if_match(int(str(asset["version"])))},
+        json={"to_state": to_state},
+    )
+
+
+async def user_token(
+    client: httpx.AsyncClient, admin: str, tenant: TenantFixture, role: str
+) -> tuple[str, str]:
+    """Create a user with the role and return (access token, user id)."""
+    email = f"{role}-{uuid.uuid4().hex[:6]}@{tenant.slug}.example.com"
+    created = await create_user(client, admin, email, role)
+    assert created.status_code == 201, created.text
+    logged_in = await login(client, tenant.slug, email)
+    return logged_in.json()["access_token"], created.json()["id"]

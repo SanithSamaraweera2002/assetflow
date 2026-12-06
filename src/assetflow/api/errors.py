@@ -1,10 +1,18 @@
 """Maps domain exceptions to problem documents (routes stay free of try/except)."""
 
+from collections.abc import Awaitable, Callable
 from typing import cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from assetflow.modules.assets.api import (
+    AssetNotAssignableError,
+    AssetTagTakenError,
+    IllegalTransitionError,
+    InvalidAssigneeError,
+    UseAssignmentCommandError,
+)
 from assetflow.modules.identity.api import (
     AuthError,
     EmailTakenError,
@@ -13,6 +21,7 @@ from assetflow.modules.identity.api import (
     StaleVersionError,
 )
 from assetflow.platform.errors import problem_response
+from assetflow.platform.idempotency import IdempotencyInProgressError, IdempotencyKeyReuseError
 from assetflow.platform.pagination import InvalidCursorError
 
 
@@ -64,9 +73,83 @@ async def _cursor(request: Request, _: Exception) -> JSONResponse:
     )
 
 
+async def _illegal_transition(request: Request, exc: Exception) -> JSONResponse:
+    err = cast(IllegalTransitionError, exc)
+    return problem_response(
+        status=409,
+        code="asset.illegal_transition",
+        title="Illegal state transition",
+        detail=f"Asset in state '{err.from_state}' cannot move to '{err.to_state}'.",
+        request=request,
+        extra={"allowed_transitions": [str(s) for s in err.allowed]},
+    )
+
+
+def _conflict(
+    code: str, title: str, detail: str
+) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
+    async def handler(request: Request, _: Exception) -> JSONResponse:
+        return problem_response(status=409, code=code, title=title, detail=detail, request=request)
+
+    return handler
+
+
+async def _invalid_assignee(request: Request, _: Exception) -> JSONResponse:
+    return problem_response(
+        status=422,
+        code="asset.invalid_assignee",
+        title="Invalid assignee",
+        detail="The user does not exist in this tenant or is deactivated.",
+        request=request,
+    )
+
+
+async def _key_reuse(request: Request, _: Exception) -> JSONResponse:
+    return problem_response(
+        status=422,
+        code="idempotency.key_reuse",
+        title="Idempotency key reused",
+        detail="This Idempotency-Key was already used for a different request.",
+        request=request,
+    )
+
+
+async def _in_progress(request: Request, _: Exception) -> JSONResponse:
+    return problem_response(
+        status=409,
+        code="idempotency.in_progress",
+        title="Request in progress",
+        detail="A request with this Idempotency-Key is still being processed.",
+        request=request,
+        headers={"Retry-After": "1"},
+    )
+
+
 def install_domain_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthError, _auth)
     app.add_exception_handler(NotFoundError, _not_found)
     app.add_exception_handler(EmailTakenError, _email_taken)
     app.add_exception_handler(StaleVersionError, _stale)
     app.add_exception_handler(InvalidCursorError, _cursor)
+    app.add_exception_handler(IllegalTransitionError, _illegal_transition)
+    app.add_exception_handler(
+        UseAssignmentCommandError,
+        _conflict(
+            "asset.use_assignment_command",
+            "Use the assignment endpoints",
+            "Moving into or out of 'assigned' is done with the assignment commands.",
+        ),
+    )
+    app.add_exception_handler(
+        AssetTagTakenError,
+        _conflict("asset.tag_taken", "Asset tag already in use", "Another asset has this tag."),
+    )
+    app.add_exception_handler(
+        AssetNotAssignableError,
+        _conflict(
+            "asset.not_assignable", "Asset not assignable", "Licences are seat-based, not assigned."
+        ),
+    )
+    app.add_exception_handler(InvalidAssigneeError, _invalid_assignee)
+    app.add_exception_handler(IdempotencyKeyReuseError, _key_reuse)
+    app.add_exception_handler(IdempotencyInProgressError, _in_progress)

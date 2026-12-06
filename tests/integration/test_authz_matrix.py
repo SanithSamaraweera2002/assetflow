@@ -23,6 +23,8 @@ pytestmark = pytest.mark.integration
 ALL = frozenset(Role)
 ADMIN = frozenset({Role.ADMIN})
 READERS = frozenset({Role.ADMIN, Role.AUDITOR})
+STAFF_WRITE = frozenset({Role.ADMIN, Role.TECHNICIAN})
+STAFF_READ = frozenset({Role.ADMIN, Role.TECHNICIAN, Role.AUDITOR})
 
 # Written by hand, independent of policy.RULES: the test compares both to the live behaviour.
 EXPECTED: dict[str, frozenset[Role]] = {
@@ -31,6 +33,18 @@ EXPECTED: dict[str, frozenset[Role]] = {
     "users_get": READERS,  # plus the record's owner, covered in test_users_api
     "users_create": ADMIN,
     "users_update": ADMIN,
+    "me_assets": ALL,
+    "assets_list": STAFF_READ,
+    "assets_get": ALL,  # requesters only for assets they hold, covered in test_assets_api
+    "assets_create": STAFF_WRITE,
+    "assets_update": STAFF_WRITE,
+    "assets_transition": STAFF_WRITE,
+    "assets_history": STAFF_READ,
+    "assets_assign": STAFF_WRITE,
+    "assets_return": STAFF_WRITE,
+    "assets_assignments": STAFF_READ,
+    "audit_list": READERS,
+    "audit_verify": READERS,
 }
 PUBLIC_API_OPERATIONS = {"auth_login", "auth_refresh", "auth_logout", "auth_jwks"}
 
@@ -70,6 +84,18 @@ def test_policy_table_matches_the_hand_written_matrix() -> None:
         "users_get": Action.USER_READ,
         "users_create": Action.USER_CREATE,
         "users_update": Action.USER_UPDATE,
+        "me_assets": Action.ME_ASSETS,
+        "assets_list": Action.ASSET_LIST,
+        "assets_get": Action.ASSET_READ,
+        "assets_create": Action.ASSET_CREATE,
+        "assets_update": Action.ASSET_UPDATE,
+        "assets_transition": Action.ASSET_TRANSITION,
+        "assets_history": Action.ASSET_HISTORY,
+        "assets_assign": Action.ASSET_ASSIGN,
+        "assets_return": Action.ASSET_RETURN,
+        "assets_assignments": Action.ASSIGNMENT_LIST,
+        "audit_list": Action.AUDIT_LIST,
+        "audit_verify": Action.AUDIT_VERIFY,
     }
     for operation, action in by_operation.items():
         assert RULES[action].roles == EXPECTED[operation], operation
@@ -90,7 +116,7 @@ async def test_every_role_gets_exactly_the_access_the_matrix_says(
     for method, path, operation_id, action in await _operations(client):
         if action == "public":
             continue
-        url = path.replace("{user_id}", str(uuid4()))
+        url = path.replace("{user_id}", str(uuid4())).replace("{asset_id}", str(uuid4()))
         anonymous = await client.request(method, url, json={})
         assert anonymous.status_code == 401, f"anonymous {operation_id}"
         for role, token in tokens.items():
