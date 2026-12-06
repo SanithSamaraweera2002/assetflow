@@ -2,7 +2,7 @@
 
 An IT asset and service-request management API. Organisations track hardware and licences through their lifecycle, assign them to people, and keep a tamper-evident record of every change. Tenants are isolated from each other by the database itself.
 
-**Stack:** Python 3.14 · FastAPI · SQLAlchemy 2 (async) · PostgreSQL 18 · Redis 8 · Docker
+**Stack:** Python 3.14 · FastAPI · SQLAlchemy 2 (async) · PostgreSQL 18 · Redis 8 · React 19 · TypeScript · Tailwind · Docker
 
 ## Status
 
@@ -16,7 +16,7 @@ An IT asset and service-request management API. Organisations track hardware and
 | Background worker: transactional outbox, retrying consumers, in-app notifications | Done |
 | Reports (asset counts, utilisation, warranty forecast, depreciation, ticket volume, SLA, MTTR) | Done |
 | LLM-assisted ticket triage with guardrails and a rules fallback | Planned |
-| Web dashboard (React) | Planned |
+| Web dashboard (React): tickets, assets, users, reports, SLA settings, audit log, notifications | Done |
 
 ## Features
 
@@ -49,7 +49,7 @@ Prerequisites: [Docker](https://docs.docker.com/get-docker/) and [uv](https://do
    uv run python -c "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K; from cryptography.hazmat.primitives import serialization as s; print(K.generate().private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()).decode().strip().replace(chr(10), '\\n'))"
    ```
 
-2. Start everything (Postgres on `:55432`, Redis on `:56379`, a one-shot migration job, then the API on `:8000`):
+2. Start everything (Postgres on `:55432`, Redis on `:56379`, a one-shot migration job, the API on `:8000`, the worker, and the web app on `:8080`):
 
    ```bash
    docker compose --profile app up -d --build --wait
@@ -72,6 +72,22 @@ Prerequisites: [Docker](https://docs.docker.com/get-docker/) and [uv](https://do
    ```
 
    Interactive API docs: <http://localhost:8000/api/v1/docs> · readiness: <http://localhost:8000/health/ready>
+
+5. Open the web app at <http://localhost:8080> and sign in with workspace `acme` and the admin you created. To fill it with sample users, assets and tickets (all synthetic):
+
+   ```bash
+   python scripts/seed_demo.py --tenant acme --email admin@acme.test --password 'choose-a-long-password'
+   ```
+
+### Running the web app from source
+
+```bash
+cd frontend
+npm ci
+npm run dev        # http://localhost:5173, proxies /api to the API on :8000
+```
+
+Use `http://localhost:5173` (not `127.0.0.1`) so the browser origin matches the API's `AF_CORS_ORIGINS`. Other scripts: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
 ### Running the API from source
 
@@ -112,6 +128,7 @@ src/assetflow/
   modules/     identity · assets · audit · tickets · sla · notifications · reporting  (triage to come)
   worker.py    outbox relay, event consumers, SLA sweep (python -m assetflow.cli worker)
   api/         HTTP layer: routers, schemas, error mapping
+frontend/      React single-page app (Vite, Tailwind, Radix-based components, TanStack Query)
   migrations/  Alembic revisions (raw SQL for RLS, triggers, constraints)
 ```
 
@@ -126,6 +143,8 @@ uv run mypy                # strict
 uv run lint-imports        # architecture contracts
 uv run pytest --cov        # needs Docker: tests start real PostgreSQL and Redis
 ```
+
+Frontend: `cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build`.
 
 Integration tests use Testcontainers (no mocks or SQLite stand-ins). CI also runs Bandit, pip-audit, a Trivy image scan and generates a CycloneDX SBOM.
 

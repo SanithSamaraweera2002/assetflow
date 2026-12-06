@@ -61,7 +61,7 @@ Body size limit (default 1 MiB, enforced before parsing), `Content-Type` allow-l
 - Reusable components for `Problem`, `Page[T]`, security scheme (`bearerAuth` JWT) and parameters (`If-Match`, `Idempotency-Key`).
 - Examples on every request/response schema; enum values documented.
 - `x-required-action` extension on each operation names its policy `Action`; the authorisation-matrix test reads it (ADR-0006).
-- The spec is committed (`openapi.json`), diffed in CI, and the frontend generates TypeScript types from it; Zod validates at runtime.
+- The spec is committed (`openapi.json`), diffed in CI, and the frontend validates every response with Zod schemas at runtime (the schemas are written by hand, not generated from the spec).
 
 ## 9. Timeouts and limits
 Server request timeout 30 s; DB `statement_timeout` 5 s on the API role (reports run with their own, longer, role/setting); outbound calls have connect/read timeouts and retries with jitter; response size caps via `limit` ≤ 200.
