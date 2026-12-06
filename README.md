@@ -137,7 +137,7 @@ frontend/      React single-page app (Vite, Tailwind, Radix-based components, Ta
   migrations/  Alembic revisions (raw SQL for RLS, triggers, constraints)
 ```
 
-Read more in [docs/](docs/): start with the [architecture overview](docs/01-architecture-overview.md), then the [decision records](docs/02-adr/README.md), [data model](docs/04-data-model.md), [API design](docs/05-api-design.md) and [security threat model](docs/06-security-threat-model.md).
+Read more in [docs/](docs/): start with the [architecture overview](docs/01-architecture-overview.md), then the [decision records](docs/02-adr/README.md), [data model](docs/04-data-model.md), [API design](docs/05-api-design.md) and [security threat model](docs/06-security-threat-model.md). Operations: [backup and recovery runbook](docs/10-backup-and-recovery.md).
 
 ## Development
 
