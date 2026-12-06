@@ -32,12 +32,12 @@ Load model: 50 req/s sustained, 200 req/s peak, 90:10 read/write, dataset 50k as
 
 | Item | Key | TTL | Invalidated by | Stampede control |
 |---|---|---|---|---|
-| Report summaries | `af:{t}:rpt:{name}:{params}` | 60 s | `ReportRefreshed` event | single-flight + XFetch |
+| Report summaries (**implemented**) | `af:{t}:rpt:{epoch}:{name}:{params-hash}:v1` | 60 s | Per-tenant epoch bump on every successful API write and on worker SLA breaches | Redis `SET NX PX` single flight; no XFetch |
 | Reference data (categories, calendars, policies) | `af:{t}:ref:{name}` | 300 s | admin update event | single-flight |
 | Permission lookups | `af:{t}:perm:{user}` | 60 s | role/team change event | — |
 | Entity reads | HTTP `ETag`/`304` | n/a | version bump | n/a |
 
-Cache hit ratio, recompute count and lock waits are exported as metrics. A test asserts every event type that should invalidate does so.
+Report cache outcomes (`hit`, `wait_hit`, `miss`, `error`, `bypass`, `bump_error`) are exported as `af_report_cache_total`. Only the report row of this table exists; reference-data and permission caches are not built. Tests cover invalidation by write, tenant isolation, single flight and Redis failure (see section 11).
 
 ## 5. Background work
 LLM triage, report refresh, notifications and SLA sweeps run in the worker (ADR-0008). Retries: exponential backoff, full jitter, capped attempts, then the job stays failed (the dead letter). Queue lag (oldest unpublished outbox event age, job wait time) is a metric with an alert threshold (e.g. > 60 s) documented in the runbook.
@@ -127,3 +127,29 @@ Decisions and limits:
 - One registry per process. With several API processes each exposes its own counters; Prometheus sums them. No multi-process mode is used.
 - No alert rules or dashboards are shipped. Reasonable first alerts: `af_outbox_oldest_pending_age_seconds > 60`, a rising `af_worker_loop_runs_total{outcome="error"}`, and p95 of `af_http_request_duration_seconds` above the SLO in section 1.
 - Measured cost of the middleware has not been isolated; it is two counter updates and one histogram observation per request.
+
+## 11. Report cache as implemented (2026-12-06)
+
+Design (ADR-0007, report row):
+- **Key:** `af:{tenant}:rpt:{epoch}:{name}:{hash of params}:v1`. The tenant is the authenticated caller's, never request input; permissions (`REPORT_READ`, `REPORT_FINANCE`) are checked before the cache is consulted, so a cached depreciation report is not served to a technician.
+- **Invalidation:** each tenant has an `epoch`. Any API write that returns below 400 bumps it before the response is sent, so the writer's next read is fresh and every old entry becomes unreachable (it expires by TTL). Rejected writes do not bump. The worker bumps every tenant when the SLA sweep marks breaches, because no API request saw that change.
+- **Race safety:** a reader fetches the epoch before querying the database. A slow read that overlaps a write therefore stores its result under the old epoch, where nobody looks. The epoch starts from a nanosecond timestamp, so an evicted epoch key cannot repeat an old number.
+- **Single flight:** on a miss one process takes a 5 s lock and computes; others poll for up to 1 s, then compute themselves. A test fires 15 concurrent cold requests and sees one database computation.
+- **Failure mode:** every Redis call has a 250 ms timeout. On any Redis error the request is answered from the database and `af_report_cache_total{outcome="error"}` increases. Writes never fail because of the cache.
+- **Off switch:** `AF_REPORT_CACHE_TTL_S=0`.
+
+Measured with the same method and 100,000-ticket dataset as section 9, using the real service and a local Redis (127.0.0.1), p50 over 15 runs after a warm-up:
+
+| Report | Database | Cache hit | Queries on a hit |
+|---|---|---|---|
+| Ticket volume (1 year) | 77.0 ms | 1.7 ms | 0 |
+| SLA breach rate | 21.2 ms | 2.1 ms | 0 |
+
+These are service times in one process, without HTTP, authentication or network. They show what the cache removes (the database work), not an end-to-end latency.
+
+Limits worth knowing:
+- Staleness for changes made outside the API (a manual database edit, the worker's SLA sweep when Redis is unreachable) is bounded by the 60 s TTL.
+- Any write by a tenant discards all of that tenant's cached reports, including writes that cannot change them (a comment). That is deliberate: it is cheap and cannot miss a case.
+- Responses still carry `Cache-Control: private, max-age=30`, so a browser may reuse a report for 30 s without asking the server; after an edit in the same tab the dashboard can lag by that long. Using `no-cache` (revalidate every time; the server answers 304 from the cache in about a millisecond) would remove that and was left as a separate decision.
+- One Redis. With a Redis outage every report read goes to the database, the same cost as before the cache.
+- A pitfall found while measuring: on this Windows machine `localhost` resolves to IPv6 first and Redis connections stalled until the timeout, so the cache silently fell back to the database. It failed safe, but a misconfigured host name makes the cache useless without any error to the user; the `error` counter is how you would notice.

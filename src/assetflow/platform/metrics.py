@@ -68,6 +68,12 @@ class Metrics:
             ["source"],
             registry=r,
         )
+        self.report_cache = Counter(
+            "af_report_cache_total",
+            "Report cache lookups by outcome (hit, wait_hit, miss, error, bypass, bump_error)",
+            ["outcome"],
+            registry=r,
+        )
         self.sla_breaches = Counter(
             "af_sla_breaches_marked_total", "SLA clocks marked breached", registry=r
         )

@@ -16,6 +16,9 @@ Write-through, cache-aside, or HTTP-level caching only. Cache invalidation strat
 - **Rate limiter:** atomic Lua script implementing a sliding-window counter (two buckets, weighted), keyed per user and per IP, returns `remaining` and `retry_after`; response `429` with `Retry-After` and RFC 9457 body. Fails open or closed by route class: auth routes fail **closed**, reads fail **open** (with an alert metric).
 - Values are JSON with a schema version; never cache anything containing secrets or other tenants' data under a shared key.
 
+## Implementation status
+Only the report cache is built. It uses the version-stamped key approach above with a per-tenant epoch that every successful API write bumps before responding, plus a worker bump when the SLA sweep marks breaches; the TTL is 60 s. Single flight is implemented; stale-while-revalidate and XFetch are not (a waiting request polls for up to one second, then computes itself). Redis errors fall back to the database. Reference-data and permission caches are not built, and the rate limiter is described in ADR-0005. Details and measurements: 07-performance-plan section 11.
+
 ## Consequences
 Redis outage degrades latency but not correctness (except rate limiting policy above). Cache correctness is testable: tests assert invalidation on each event.
 

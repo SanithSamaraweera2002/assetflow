@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     argon2_parallelism: int = Field(default=4, ge=1, le=16)
     hash_concurrency: int = Field(default=4, ge=1, le=64)
 
+    # Redis cache for report bodies; 0 turns it off. Staleness is bounded by this TTL at worst.
+    report_cache_ttl_s: int = Field(default=60, ge=0, le=600)
+
     # Prometheus scrape token: /metrics answers 404 unless one is set. Worker port 0 = no endpoint.
     metrics_token: SecretStr | None = None
     worker_metrics_port: int = Field(default=9100, ge=0, le=65535)

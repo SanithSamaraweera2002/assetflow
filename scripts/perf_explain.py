@@ -22,6 +22,7 @@ import asyncpg
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from assetflow.api.reports import render
 from assetflow.container import build_container
 from assetflow.modules.identity.api import PasswordService
 from assetflow.modules.identity.provisioning import provision_tenant
@@ -228,6 +229,21 @@ async def main(n_tickets: int, keep: bool) -> None:
                 tenant_id, admin_id, unread_only=True, cursor=None, limit=50
             ),
         }
+
+        async def cached(name: str, params: dict[str, Any], compute: Any) -> bytes:
+            async def body() -> bytes:
+                return render(await compute())
+
+            return await box.report_cache.get_or_compute(tenant_id, name, params, body)
+
+        cases["report (cached hit): ticket volume 90d"] = lambda: cached(
+            "ticket-volume",
+            {"bench": 1},
+            lambda: box.reports.ticket_volume(tenant_id, today.replace(year=today.year - 1), today),
+        )
+        cases["report (cached hit): sla"] = lambda: cached(
+            "sla", {"bench": 1}, lambda: box.reports.sla(tenant_id)
+        )
         owner_conn = await asyncpg.connect(plain(perf_owner))
         await owner_conn.execute("ANALYZE")  # the owner seeded: only it can refresh every table
         await owner_conn.close()

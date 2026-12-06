@@ -23,6 +23,7 @@ from assetflow.platform.db.uow import UowFactory, make_uow_factory
 from assetflow.platform.pagination import CursorCodec
 from assetflow.platform.principal import Role
 from assetflow.platform.ratelimit import RateLimiter
+from assetflow.platform.report_cache import ReportCache
 from assetflow.platform.resources import Resources
 
 
@@ -42,6 +43,7 @@ class Container:
     tickets: TicketService
     notifications: NotificationService
     reports: ReportService
+    report_cache: ReportCache
     triage: TriageService
     tokens: TokenService
     cursors: CursorCodec
@@ -118,6 +120,7 @@ def build_container(settings: Settings, resources: Resources) -> Container:
         ),
         notifications=NotificationService(uow_factory=uow_factory, cursors=cursors),
         reports=ReportService(uow_factory=uow_factory),
+        report_cache=ReportCache(resources.redis, ttl_s=settings.report_cache_ttl_s),
         triage=TriageService(
             uow_factory=uow_factory,
             provider=provider,

@@ -7,6 +7,7 @@ from assetflow.platform.config import Settings
 from assetflow.platform.errors import install_error_handlers
 from assetflow.platform.metrics import MetricsMiddleware
 from assetflow.platform.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
+from assetflow.platform.report_cache import ReportEpochMiddleware
 
 _ALLOWED_HEADERS = [
     "Authorization",
@@ -30,6 +31,7 @@ _EXPOSED_HEADERS = [
 def install_http_stack(app: FastAPI, settings: Settings) -> None:
     install_error_handlers(app)
     # add_middleware wraps: the last one added is outermost.
+    app.add_middleware(ReportEpochMiddleware)  # innermost: sees the principal the route resolved
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
     app.add_middleware(
         CORSMiddleware,

@@ -119,7 +119,8 @@ The tables above describe the design. This section states, control by control, w
 | External anchor for the audit chain | Done | `audit-anchor` / `audit-check` commands, daily worker log line; a test forges a self-consistent chain that `verify` accepts and the anchor rejects. Storing the anchors is left to the operator |
 | Metrics | Done | `/metrics` behind a bearer token (off by default), request/pool/queue/job series, label-leak test. Alert rules are not shipped |
 | Traces (OpenTelemetry) | **Not implemented** | Structured logs with request IDs only |
-| Caching of reports/permissions in Redis | **Not implemented** | Reports are live queries with ETag (ADR-0014) |
+| Caching of reports in Redis | Done | Version-stamped keys with the tenant in every key, permissions checked before the cache, tests for isolation, invalidation, single flight and Redis failure |
+| Caching of permissions or reference data in Redis | **Not implemented** | Policy is an in-memory table; role changes take effect on the next token check (a database read) |
 | Fuzzing with schemathesis | **Not implemented** | Replaced by the targeted abuse-case tests above |
 | Signed images | **Not implemented** | SBOM is generated; images are not signed |
 | Break-glass role | **Not implemented** | The owner role is used only by migrations and provisioning |

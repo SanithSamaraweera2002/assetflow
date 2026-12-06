@@ -155,6 +155,9 @@ async def purge_once() -> int:
 async def sweep_once() -> int:
     marked = int(await container().sla.sweep(ticket_brief))
     METRICS.sla_breaches.inc(marked)
+    if marked:  # breaches change the SLA report and no API request saw them
+        for tenant_id in await container().audit.tenant_ids():
+            await container().report_cache.bump(tenant_id)
     return marked
 
 
