@@ -12,7 +12,8 @@ An IT asset and service-request management API. Organisations track hardware and
 | Multi-tenancy with PostgreSQL row-level security | Done |
 | Assets: lifecycle state machine, assignment history, optimistic concurrency, idempotent writes | Done |
 | Hash-chained audit log with a verification endpoint | Done |
-| Service requests (tickets) with business-hours SLAs | Planned |
+| Service requests (tickets): state machine, comments, attachment metadata, business-hours SLAs | Done |
+| Background worker: transactional outbox, retrying consumers, in-app notifications | Done |
 | Reports (asset counts, utilisation, warranty forecast, depreciation, SLA) | Planned |
 | LLM-assisted ticket triage with guardrails and a rules fallback | Planned |
 | Web dashboard (React) | Planned |
@@ -25,6 +26,9 @@ An IT asset and service-request management API. Organisations track hardware and
 - **Asset lifecycle:** `procured → in_stock ⇄ assigned`, `in_repair`, `retired → disposed`. The rules are enforced in the domain code, the API, and the database (triggers and constraints), with a test that keeps the Python and SQL copies identical.
 - **Safe writes:** `ETag`/`If-Match` optimistic concurrency, `Idempotency-Key` on create and state-changing commands, keyset pagination with signed cursors.
 - **Audit trail:** append-only, per-tenant SHA-256 hash chain written by the database in the same transaction as the change; `GET /api/v1/audit/verify` recomputes the chain independently and reports the first broken entry.
+- **Service requests:** `new → triaged → in_progress ⇄ waiting → resolved → closed`, enforced in the domain code, the API and the database. Requesters raise and follow their own tickets, answer questions, reopen or accept a fix; staff triage and work them. Internal comments are never shown to requesters.
+- **SLAs:** per-priority response and resolution targets counted in business hours (tenant calendar, time zone, holidays). Clocks pause while a ticket is `waiting`, resume on reopen, and rescale when the priority changes. A worker sweep records breaches.
+- **Events and notifications:** state changes write to a transactional outbox in the same transaction; a worker relays them through a Postgres-backed queue (Procrastinate) to idempotent consumers, with jittered exponential retries. Users get in-app notifications.
 - **Operations:** structured JSON logs, request IDs, RFC 9457 problem responses, rate limiting (Redis), health and readiness probes, security headers.
 
 ## Quick start
@@ -75,6 +79,7 @@ docker compose up -d --wait      # only Postgres and Redis
 uv sync
 uv run python -m assetflow.cli db-prepare
 uv run uvicorn assetflow.main:create_app --factory --port 8000
+uv run python -m assetflow.cli worker      # in a second terminal: notifications and SLA breaches
 ```
 
 ## A short tour of the API
@@ -88,6 +93,10 @@ All routes are under `/api/v1`. State changes are commands on sub-resources, nev
 | Assets | `GET/POST /assets`, `GET/PATCH /assets/{id}`, `GET /assets/{id}/history` |
 | Lifecycle | `POST /assets/{id}/transitions`, `POST /assets/{id}/assignments`, `POST /assets/{id}/assignments/current/return`, `GET /assets/{id}/assignments`, `GET /me/assets` |
 | Audit | `GET /audit`, `GET /audit/verify` |
+| Tickets | `GET/POST /tickets`, `GET/PATCH /tickets/{id}`, `POST /tickets/{id}/transitions`, `GET /tickets/{id}/events` |
+| Comments, attachments | `GET/POST /tickets/{id}/comments`, `GET/POST /tickets/{id}/attachments` (metadata only) |
+| Notifications | `GET /me/notifications`, `POST /me/notifications/{id}/read` |
+| SLA settings | `GET/PUT /sla/calendar`, `GET/PUT /sla/policies` |
 
 Mutating asset requests need `If-Match: "v<version>"` (the `ETag` from the last read). Add `Idempotency-Key: <uuid>` to retry safely.
 
@@ -98,7 +107,8 @@ A modular monolith: one deployable, with module boundaries enforced in CI by imp
 ```
 src/assetflow/
   platform/    shared kernel: config, database, unit of work, policy, pagination, rate limiting
-  modules/     identity · assets · audit  (tickets, sla, triage, reporting to come)
+  modules/     identity · assets · audit · tickets · sla · notifications  (triage, reporting to come)
+  worker.py    outbox relay, event consumers, SLA sweep (python -m assetflow.cli worker)
   api/         HTTP layer: routers, schemas, error mapping
   migrations/  Alembic revisions (raw SQL for RLS, triggers, constraints)
 ```

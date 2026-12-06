@@ -14,9 +14,9 @@ State changes must trigger side effects (audit-adjacent notifications, cache inv
 
 ## Decision
 Option 4.
-- **Outbox:** `outbox_events(id, tenant_id, aggregate_type, aggregate_id, type, payload, created_at, published_at)` written in the *same transaction* as the state change. A relay job polls unpublished rows with `FOR UPDATE SKIP LOCKED` in batches, defers one Procrastinate job per `(event, consumer)` and marks the event published, all in one transaction.
+- **Outbox:** `outbox_events(id, tenant_id, aggregate_type, aggregate_id, type, payload, created_at, published_at)` written in the *same transaction* as the state change. The relay (a loop inside the worker process) reads a batch of unpublished events through a `SECURITY DEFINER` function, because it has no tenant to bind and the app role cannot bypass row-level security; it defers one Procrastinate job per event and only then marks the batch published. A crash between the two re-defers the batch, which is safe because consumers are idempotent. With a single worker this needs no row locking; running several relays would need `SKIP LOCKED` in the claim function.
 - **Delivery:** at-least-once. **Consumers are idempotent:** each handler inserts `(consumer, event_id)` into `processed_events` (PK) inside its own transaction; a unique violation means "already done, ack".
-- **Retries:** exponential backoff with full jitter, max attempts per consumer; after exhaustion the job's failure hook inserts into `dead_letter(…, error, payload, failed_at)` and emits a metric. A CLI command replays dead letters.
+- **Retries:** exponential backoff (2 s base, doubling, ±25 % jitter), six attempts per job. After exhaustion the Procrastinate job stays in the `failed` state: that is the dead letter, visible in `procrastinate_jobs` and retryable by hand, so there is no separate table.
 - **Ordering:** guaranteed only per aggregate (job lock key = `aggregate_id`); consumers must tolerate reordering across aggregates.
 - **Shutdown:** worker handles SIGTERM, finishes current job, releases locks.
 

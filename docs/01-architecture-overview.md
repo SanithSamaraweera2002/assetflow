@@ -128,7 +128,7 @@ flowchart LR
     jobs --> c2[Triage]
     jobs --> c3[Report refresh]
     jobs --> c4[Notification row]
-    jobs -->|retries exhausted| dlq[(dead_letter table)]
+    jobs -->|retries exhausted| dlq[(failed jobs)]
 ```
 
 Consumers are idempotent: each records `(consumer, event_id)` in `processed_events` inside its own transaction (ADR-0008).

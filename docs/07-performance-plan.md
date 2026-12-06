@@ -40,7 +40,7 @@ Load model: 50 req/s sustained, 200 req/s peak, 90:10 read/write, dataset 50k as
 Cache hit ratio, recompute count and lock waits are exported as metrics. A test asserts every event type that should invalidate does so.
 
 ## 5. Background work
-LLM triage, report refresh, notifications and SLA sweeps run in the worker (ADR-0008). Retries: exponential backoff, full jitter, capped attempts, then `dead_letter`. Queue lag (oldest unpublished outbox event age, job wait time) is a metric with an alert threshold (e.g. > 60 s) documented in the runbook.
+LLM triage, report refresh, notifications and SLA sweeps run in the worker (ADR-0008). Retries: exponential backoff, full jitter, capped attempts, then the job stays failed (the dead letter). Queue lag (oldest unpublished outbox event age, job wait time) is a metric with an alert threshold (e.g. > 60 s) documented in the runbook.
 
 ## 6. Query-budget tests
 A fixture counts SQL statements per request (SQLAlchemy `before_cursor_execute` event). Each endpoint declares a budget (lists ≤ 4, detail ≤ 6, transition ≤ 12 including audit/outbox) and the test fails when exceeded, **and** when the count grows with page size (run with 5 and 50 rows; counts must match).

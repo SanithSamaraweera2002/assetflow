@@ -49,7 +49,7 @@ Core table sketches (columns that matter; types abbreviated):
 | `business_calendars`, `holidays`, `sla_policies`, `sla_clocks` | see ADR-0013 | |
 | `triage_suggestions` | id, ticket_id, provider, model, category, priority, assignee_id, confidence, status, tokens_in/out, latency_ms, rationale | status enum |
 | `audit_log` | tenant_id, seq, id, occurred_at, actor_id, action, resource_*, details, prev_hash, row_hash | ADR-0011 |
-| `outbox_events`, `processed_events`, `dead_letter`, `idempotency_keys` | see ADR-0008, ADR-0015 | |
+| `outbox_events`, `processed_events`, `idempotency_keys` (dead letters are failed Procrastinate jobs) | see ADR-0008, ADR-0015 | |
 | `rpt_*` | summary tables | ADR-0014 |
 
 ## 2. State machines
