@@ -94,3 +94,37 @@ Target: ASVS Level 2 overall; selected L3 controls for the audit log. Final revi
 - **DoS at network layer** is out of scope (assumes a CDN/WAF/load balancer in production).
 - **Single region, no HA** in v1.
 - **Dependency zero-days** between scans.
+
+## 7. Hardening review (2026-12-06): what the code actually does
+
+The tables above describe the design. This section states, control by control, what exists today. "Evidence" names the test or tool run.
+
+| Control | Status | Evidence / note |
+|---|---|---|
+| Default-deny authorisation, one policy table, 404 on hidden tickets/assets | Done | Authorisation matrix test over every operation x role; ownership tests |
+| Row-level security, non-owner app role, boot check | Done | RLS tests incl. raw SQL as the app role |
+| Argon2id, EdDSA tokens, rotating refresh with reuse detection, rate limits, uniform login errors | Done | Auth flow, token and rate-limit tests |
+| Fail closed when Redis is down (auth routes) | Done | Rate-limit tests |
+| Request body cap, content-type allow-list, strict models (`extra=forbid`) | Done | HTTP stack tests; deeply nested JSON (300 KB) returns a clean 400 (hardening test) |
+| SQL metacharacters in filters, bodies and login fields are plain data | Done | Hardening tests (4 payloads x audit filters, ticket body, login) |
+| Security headers on the API (nosniff, frame deny, no referrer, CSP `default-src 'none'`, HSTS in prod) | Done | HTTP stack tests; the SPA's own CSP is in `frontend/nginx.conf` |
+| `statement_timeout` 5 s, `lock_timeout` 2 s, idle-in-transaction 15 s | Done | `platform/resources.py` |
+| Secrets redacted from logs | Done | Logging tests |
+| Non-root container, health check | Done | `Dockerfile` (uid 10001) |
+| Hash-chained audit log, append-only for the app role | Done | Audit tests |
+| Prompt-injection blast radius (no tools, schema + validator, human approval, PII redaction) | Done | Triage unit and integration tests; one live injection probe |
+| Purge of expired refresh-token families, idempotency keys, processed events, old read notifications | **Added in this review** | Migration 0007, hourly worker job, hardening test |
+| Dependency audit | Done | `pip-audit` and `npm audit --omit=dev`: no known vulnerabilities; Trivy image scan and SBOM in CI |
+| Actions pinned by SHA, Dependabot | Partial | Dependabot covers uv, Actions and Docker; the npm ecosystem is now added |
+| Daily external anchor for the audit chain | **Not implemented** | Verification detects edits only while the latest hash is trusted |
+| Metrics, traces and alerts (OpenTelemetry) | **Not implemented** | Structured logs with request IDs only |
+| Caching of reports/permissions in Redis | **Not implemented** | Reports are live queries with ETag (ADR-0014) |
+| Fuzzing with schemathesis | **Not implemented** | Replaced by the targeted abuse-case tests above |
+| Signed images | **Not implemented** | SBOM is generated; images are not signed |
+| Break-glass role | **Not implemented** | The owner role is used only by migrations and provisioning |
+| Redaction of person names before LLM calls | **Not implemented** | Contact details and identifiers are redacted; names are not |
+| ASVS requirement-level checklist | **Not done** | Chapter-level mapping above only; a requirement-by-requirement pass remains |
+| Browser end-to-end tests of the SPA | **Not done** | Component and unit tests only |
+| Real attachment storage | **Not implemented** | Metadata only, by design (FR-6) |
+
+Residual risks in section 6 still apply.

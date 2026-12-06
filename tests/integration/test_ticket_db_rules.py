@@ -108,7 +108,7 @@ async def test_row_level_security_hides_tickets_from_other_tenants(
                 await conn.execute(
                     text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant_id)}
                 )
-            query = f"SELECT count(*) FROM {table}"  # noqa: S608  # nosec B608 - fixed names
+            query = f"SELECT count(*) FROM {table}"  # nosec B608 - fixed names
             return int((await conn.execute(text(query))).scalar_one())
 
     for table in ("tickets", "ticket_events", "sla_clocks", "notifications", "outbox_events"):

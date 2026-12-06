@@ -29,6 +29,7 @@ MAX_ATTEMPTS = 6
 RELAY_BATCH = 100
 RELAY_INTERVAL_S = 1.0
 SWEEP_INTERVAL_S = 30.0
+PURGE_INTERVAL_S = 3600.0
 
 
 class JitteredBackoff(BaseRetryStrategy):
@@ -132,6 +133,20 @@ async def relay_once(app: App, limit: int = RELAY_BATCH) -> int:
     return len(rows)
 
 
+async def purge_once() -> int:
+    """Delete expired operational rows: dead refresh-token families, old idempotency keys, ..."""
+    async with container().uow_factory(None) as uow:
+        row = (
+            await uow.session.execute(
+                text(
+                    "SELECT * FROM af_purge_expired("
+                    "interval '1 day', interval '24 hours', interval '30 days', interval '90 days')"
+                )
+            )
+        ).one()
+    return int(sum(row))
+
+
 async def _loop(name: str, interval_s: float, step: Any) -> None:
     while True:
         try:
@@ -159,6 +174,7 @@ async def run(settings: Settings | None = None) -> None:
                 lambda: container().sla.sweep(ticket_brief),
             )
         ),
+        asyncio.create_task(_loop("expired_rows_purged", PURGE_INTERVAL_S, purge_once)),
     ]
     try:
         async with app.open_async():
