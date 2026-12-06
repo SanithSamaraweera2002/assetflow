@@ -8,7 +8,7 @@ x-app-env: &app-env
   AF_JWT_PRIVATE_KEY_PEM: ${AF_JWT_PRIVATE_KEY_PEM:?set in .env}
   AF_JWT_ACTIVE_KID: ${AF_JWT_ACTIVE_KID:-dev-1}
   AF_COOKIE_SECURE: ${AF_COOKIE_SECURE:-false}
-  AF_CORS_ORIGINS: ${AF_CORS_ORIGINS:-[]}
+  AF_CORS_ORIGINS: ${AF_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173","http://localhost:8080"]}
 
 services:
   postgres:
@@ -73,6 +73,13 @@ services:
       redis: {condition: service_healthy}
     environment:
       <<: *app-env  # same least-privilege role as the API: no owner credentials
+
+  web:
+    profiles: ["app"]
+    build: ./frontend
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:8080:8080"
 
 volumes:
   pgdata:
