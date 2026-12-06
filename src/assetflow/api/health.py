@@ -8,6 +8,7 @@ import structlog
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import text
 
+from assetflow.platform.db.checks import migrations_current
 from assetflow.platform.errors import ProblemError
 from assetflow.platform.resources import Resources
 
@@ -36,6 +37,11 @@ async def _ping_database(resources: Resources) -> None:
         await connection.execute(text("SELECT 1"))
 
 
+async def _require_current(resources: Resources) -> None:
+    if not await migrations_current(resources.engine):
+        raise RuntimeError("database schema is not at the expected revision")
+
+
 @router.get("/live", summary="Liveness probe", operation_id="health_live")
 async def live(response: Response) -> dict[str, str]:
     response.headers["Cache-Control"] = "no-store"
@@ -51,6 +57,7 @@ async def ready(
         await asyncio.gather(
             _check("database", _ping_database(resources)),
             _check("redis", resources.redis.ping()),
+            _check("migrations", _require_current(resources)),
         )
     )
     checks = {name: "ok" if healthy else "unavailable" for name, healthy in results.items()}
