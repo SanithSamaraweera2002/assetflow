@@ -4,7 +4,9 @@ import base64
 import hashlib
 import hmac
 import json
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -57,3 +59,16 @@ class CursorCodec:
         if issued_for != query or not isinstance(values, list):
             raise InvalidCursorError("cursor does not match this query")
         return [str(v) for v in values]
+
+
+def decode_time_id(
+    codec: CursorCodec, cursor: str | None, query: str
+) -> tuple[datetime, UUID] | None:
+    """Decode a (timestamp, id) keyset cursor; None when no cursor was given."""
+    if cursor is None:
+        return None
+    values = codec.decode(cursor, query=query)
+    try:
+        return datetime.fromisoformat(values[0]), UUID(values[1])
+    except (IndexError, ValueError) as exc:
+        raise InvalidCursorError("malformed cursor values") from exc

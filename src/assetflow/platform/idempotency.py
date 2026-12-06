@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -90,3 +92,35 @@ async def complete(
             "k": request.key,
         },
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Idempotent[V]:
+    value: V
+    status_code: int
+    replayed: bool
+
+
+async def run_idempotent[V: BaseModel](
+    session: AsyncSession,
+    tenant_id: UUID,
+    actor_id: UUID,
+    idem: IdempotencyRequest | None,
+    *,
+    status_code: int,
+    adapter: TypeAdapter[V],
+    work: Callable[[], Awaitable[V]],
+) -> Idempotent[V]:
+    """Claim the key, run the work, store the response: all in the caller's transaction.
+
+    A failure rolls the claim back too, so errors are never cached and a retry re-executes.
+    """
+    if idem is not None:
+        stored = await claim(session, tenant_id, actor_id, idem)
+        if stored is not None:
+            return Idempotent(adapter.validate_python(stored.body), stored.status_code, True)
+    value = await work()
+    if idem is not None:
+        body: dict[str, Any] = adapter.dump_python(value, mode="json")
+        await complete(session, tenant_id, actor_id, idem, StoredResponse(status_code, body))
+    return Idempotent(value, status_code, False)

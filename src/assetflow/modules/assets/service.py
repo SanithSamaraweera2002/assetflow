@@ -4,7 +4,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -22,10 +21,9 @@ from assetflow.modules.assets.persistence import Asset, AssetStateHistory, Assig
 from assetflow.modules.assets.repository import AssetRepository
 from assetflow.modules.audit.api import record as audit
 from assetflow.modules.identity.api import NotFoundError, StaleVersionError
-from assetflow.platform import idempotency
 from assetflow.platform.db.uow import UnitOfWork, UowFactory
-from assetflow.platform.idempotency import IdempotencyRequest, StoredResponse
-from assetflow.platform.pagination import CursorCodec, InvalidCursorError, fingerprint
+from assetflow.platform.idempotency import IdempotencyRequest, run_idempotent
+from assetflow.platform.pagination import CursorCodec, decode_time_id, fingerprint
 
 type Clock = Callable[[], datetime]
 type AssigneeCheck = Callable[[UUID, UUID], Awaitable[bool]]
@@ -115,18 +113,6 @@ def to_view(asset: Asset, holder: UUID | None) -> AssetView:
     )
 
 
-def _decode_after(
-    codec: CursorCodec, cursor: str | None, query: str
-) -> tuple[datetime, UUID] | None:
-    if cursor is None:
-        return None
-    values = codec.decode(cursor, query=query)
-    try:
-        return datetime.fromisoformat(values[0]), UUID(values[1])
-    except (IndexError, ValueError) as exc:
-        raise InvalidCursorError("malformed cursor values") from exc
-
-
 class AssetService:
     def __init__(
         self,
@@ -151,17 +137,16 @@ class AssetService:
     ) -> Outcome:
         """Claim the key and do the work in one transaction; errors roll the key back too."""
         async with self._uow(tenant_id) as uow:
-            if idem is not None:
-                stored = await idempotency.claim(uow.session, tenant_id, actor_id, idem)
-                if stored is not None:
-                    return Outcome(_VIEW.validate_python(stored.body), stored.status_code, True)
-            view = await work(uow)
-            if idem is not None:
-                body: dict[str, Any] = _VIEW.dump_python(view, mode="json")
-                await idempotency.complete(
-                    uow.session, tenant_id, actor_id, idem, StoredResponse(status_code, body)
-                )
-            return Outcome(view, status_code, False)
+            result = await run_idempotent(
+                uow.session,
+                tenant_id,
+                actor_id,
+                idem,
+                status_code=status_code,
+                adapter=_VIEW,
+                work=lambda: work(uow),
+            )
+        return Outcome(result.value, result.status_code, result.replayed)
 
     async def create(
         self, tenant_id: UUID, actor_id: UUID, data: NewAsset, idem: IdempotencyRequest | None
@@ -229,7 +214,7 @@ class AssetService:
             state=state.value if state else None,
             type=type_.value if type_ else None,
         )
-        after = _decode_after(self._cursors, cursor, query)
+        after = decode_time_id(self._cursors, cursor, query)
         async with self._uow(tenant_id) as uow:
             rows = await AssetRepository(uow.session).list_page(
                 descending=descending, after=after, limit=limit + 1, state=state, type_=type_
@@ -391,7 +376,7 @@ class AssetService:
         self, tenant_id: UUID, asset_id: UUID, *, cursor: str | None, limit: int
     ) -> tuple[list[HistoryView], str | None]:
         query = fingerprint(resource="asset-history", asset=str(asset_id))
-        after = _decode_after(self._cursors, cursor, query)
+        after = decode_time_id(self._cursors, cursor, query)
         async with self._uow(tenant_id) as uow:
             repo = AssetRepository(uow.session)
             if await repo.get(asset_id) is None:
@@ -412,7 +397,7 @@ class AssetService:
         self, tenant_id: UUID, asset_id: UUID, *, cursor: str | None, limit: int
     ) -> tuple[list[AssignmentView], str | None]:
         query = fingerprint(resource="asset-assignments", asset=str(asset_id))
-        after = _decode_after(self._cursors, cursor, query)
+        after = decode_time_id(self._cursors, cursor, query)
         async with self._uow(tenant_id) as uow:
             repo = AssetRepository(uow.session)
             if await repo.get(asset_id) is None:
