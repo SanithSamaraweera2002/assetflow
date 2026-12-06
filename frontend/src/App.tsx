@@ -25,6 +25,7 @@ const NotificationsPage = lazy(() =>
 );
 const ReportsPage = lazy(() => import("@/pages/reports").then((m) => ({ default: m.ReportsPage })));
 const SlaPage = lazy(() => import("@/pages/sla").then((m) => ({ default: m.SlaPage })));
+const TeamsPage = lazy(() => import("@/pages/teams").then((m) => ({ default: m.TeamsPage })));
 const TicketDetailPage = lazy(() =>
   import("@/pages/ticket-detail").then((m) => ({ default: m.TicketDetailPage })),
 );
@@ -94,6 +95,14 @@ export function App() {
                       element={
                         <Only roles={["admin", "technician", "auditor"]}>
                           <UsersPage />
+                        </Only>
+                      }
+                    />
+                    <Route
+                      path="teams"
+                      element={
+                        <Only roles={["admin", "technician", "auditor"]}>
+                          <TeamsPage />
                         </Only>
                       }
                     />

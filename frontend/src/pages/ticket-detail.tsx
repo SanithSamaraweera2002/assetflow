@@ -27,7 +27,14 @@ import { api, ApiError } from "@/lib/api";
 import { useDirectory } from "@/lib/directory";
 import { formatDateTime, formatDuration, humanize, initials, timeAgo } from "@/lib/format";
 import { ticketMoveLabel, ticketMoves } from "@/lib/lifecycle";
-import { useAction, useComments, useInfiniteList, useTicket, useTicketEvents } from "@/lib/queries";
+import {
+  useAction,
+  useComments,
+  useInfiniteList,
+  useTeams,
+  useTicket,
+  useTicketEvents,
+} from "@/lib/queries";
 import { priorities, ticket, type Clock, type Priority, type TicketState } from "@/lib/schemas";
 import { attachment } from "@/lib/schemas-extra";
 import { cn } from "@/lib/utils";
@@ -284,6 +291,9 @@ export function TicketDetailPage() {
   const { name, users, canList } = useDirectory();
   const query = useTicket(id);
   const t = query.data;
+  const teams = useTeams(can("admin", "technician", "auditor"));
+  const teamName = (teamId: string | null) =>
+    teamId ? ((teams.data ?? []).find((x) => x.id === teamId)?.name ?? "Team") : "None";
   const [move, setMove] = useState<TicketState | null>(null);
   const refresh: string[][] = [["ticket", id], ["tickets"]];
 
@@ -377,6 +387,7 @@ export function TicketDetailPage() {
                 items={[
                   { label: "Requester", value: name(t.requester_id) },
                   { label: "Category", value: humanize(t.category) },
+                  { label: "Team", value: teamName(t.team_id) },
                   { label: "Created", value: formatDateTime(t.created_at) },
                   { label: "Updated", value: formatDateTime(t.updated_at) },
                 ]}
@@ -396,6 +407,24 @@ export function TicketDetailPage() {
                         {priorities.map((p) => (
                           <SelectItem key={p} value={p}>
                             {humanize(p)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <span className="text-muted-foreground text-xs">Team</span>
+                    <Select
+                      value={t.team_id ?? ""}
+                      onValueChange={(v) => update.mutate({ team_id: v })}
+                    >
+                      <SelectTrigger aria-label="Team">
+                        <SelectValue placeholder="No team" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(teams.data ?? []).map((x) => (
+                          <SelectItem key={x.id} value={x.id}>
+                            {x.name}
                           </SelectItem>
                         ))}
                       </SelectContent>

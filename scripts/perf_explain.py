@@ -228,8 +228,10 @@ async def main(n_tickets: int, keep: bool) -> None:
                 tenant_id, admin_id, unread_only=True, cursor=None, limit=50
             ),
         }
+        owner_conn = await asyncpg.connect(plain(perf_owner))
+        await owner_conn.execute("ANALYZE")  # the owner seeded: only it can refresh every table
+        await owner_conn.close()
         conn = await asyncpg.connect(plain(perf_app))
-        await conn.execute("ANALYZE")  # as app role this only covers what it may; owner did seeding
         for name, call in cases.items():
             slow = "verify" in name
             if not slow:

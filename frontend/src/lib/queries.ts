@@ -15,12 +15,15 @@ import {
   calendar,
   comment,
   depreciation,
+  maintenanceRecord,
   mttrRow,
   notification,
   page,
   policy,
+  seats,
   slaRow,
   stateCount,
+  team,
   ticket,
   ticketEvent,
   user,
@@ -63,6 +66,24 @@ export const useMyAssets = () =>
 export const useTickets = (query: Query) => useInfiniteList(["tickets"], "/tickets", ticket, query);
 export const useUsers = (query: Query = {}, enabled = true) =>
   useInfiniteList(["users"], "/users", user, query, enabled);
+export const useTeams = (enabled = true) =>
+  useQuery({
+    queryKey: ["teams"],
+    enabled,
+    queryFn: () => api("/teams", { schema: z.array(team) }),
+  });
+export const useMaintenance = (assetId: string, enabled = true) =>
+  useQuery({
+    queryKey: ["asset", assetId, "maintenance"],
+    enabled,
+    queryFn: () => api(`/assets/${assetId}/maintenance`, { schema: z.array(maintenanceRecord) }),
+  });
+export const useSeats = (assetId: string, enabled = true) =>
+  useQuery({
+    queryKey: ["asset", assetId, "seats"],
+    enabled,
+    queryFn: () => api(`/assets/${assetId}/seats`, { schema: seats }),
+  });
 export const useAudit = (query: Query) => useInfiniteList(["audit"], "/audit", auditEntry, query);
 export const useNotifications = (query: Query = {}) =>
   useInfiniteList(["notifications"], "/me/notifications", notification, query);

@@ -94,6 +94,7 @@ export const ticket = z.object({
   requester_id: z.string(),
   assignee_id: z.string().nullable(),
   asset_id: z.string().nullable(),
+  team_id: z.string().nullable(),
   title: z.string(),
   description: z.string(),
   category: z.enum(categories),
@@ -223,3 +224,39 @@ export const suggestion = z.object({
   decided_at: ts.nullable(),
 });
 export type Suggestion = z.infer<typeof suggestion>;
+
+export const team = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  version: z.number(),
+  member_ids: z.array(z.string()),
+  created_at: ts,
+  updated_at: ts,
+});
+export type Team = z.infer<typeof team>;
+
+export const maintenanceKinds = ["repair", "maintenance", "inspection"] as const;
+export const maintenanceRecord = z.object({
+  id: z.string(),
+  asset_id: z.string(),
+  kind: z.enum(maintenanceKinds),
+  description: z.string(),
+  outcome: z.string().nullable(),
+  cost: z.coerce.number().nullable(),
+  opened_by: z.string(),
+  opened_at: ts,
+  closed_by: z.string().nullable(),
+  closed_at: z.string().nullable(),
+});
+export type MaintenanceRecord = z.infer<typeof maintenanceRecord>;
+
+export const seats = z.object({
+  asset_id: z.string(),
+  total: z.number(),
+  used: z.number(),
+  holders: z.array(
+    z.object({ id: z.string(), user_id: z.string(), assigned_by: z.string(), assigned_at: ts }),
+  ),
+});
+export type Seats = z.infer<typeof seats>;

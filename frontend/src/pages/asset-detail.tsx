@@ -2,6 +2,7 @@ import { ArrowLeft, RotateCcw, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "@/auth/auth";
+import { MaintenancePanel, SeatsPanel } from "@/components/asset-extras";
 import { DescriptionList } from "@/components/field";
 import { ReasonDialog } from "@/components/reason-dialog";
 import { ErrorState } from "@/components/states";
@@ -200,35 +201,38 @@ export function AssetDetailPage() {
           </CardContent>
         </Card>
         {can("admin", "technician", "auditor") && (
-          <Card>
-            <CardHeader>
-              <CardTitle>History</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ol className="border-border relative ml-1.5 space-y-4 border-l pl-5">
-                {(history.data?.items ?? []).map((h) => (
-                  <li key={h.id} className="relative text-sm">
-                    <span className="bg-primary ring-card absolute top-1.5 -left-[25px] size-2 rounded-full ring-4" />
-                    <p>
-                      {h.from_state ? (
-                        <>
-                          Moved to <StatusBadge value={h.to_state} />
-                        </>
-                      ) : (
-                        <>
-                          Created as <StatusBadge value={h.to_state} />
-                        </>
-                      )}
-                    </p>
-                    <p className="text-muted-foreground text-xs">
-                      {name(h.actor_id)} · {timeAgo(h.occurred_at)}
-                    </p>
-                    {h.reason && <p className="mt-1">{h.reason}</p>}
-                  </li>
-                ))}
-              </ol>
-            </CardContent>
-          </Card>
+          <div className="space-y-4">
+            {a.type === "license" ? <SeatsPanel asset={a} /> : <MaintenancePanel asset={a} />}
+            <Card>
+              <CardHeader>
+                <CardTitle>History</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ol className="border-border relative ml-1.5 space-y-4 border-l pl-5">
+                  {(history.data?.items ?? []).map((h) => (
+                    <li key={h.id} className="relative text-sm">
+                      <span className="bg-primary ring-card absolute top-1.5 -left-[25px] size-2 rounded-full ring-4" />
+                      <p>
+                        {h.from_state ? (
+                          <>
+                            Moved to <StatusBadge value={h.to_state} />
+                          </>
+                        ) : (
+                          <>
+                            Created as <StatusBadge value={h.to_state} />
+                          </>
+                        )}
+                      </p>
+                      <p className="text-muted-foreground text-xs">
+                        {name(h.actor_id)} · {timeAgo(h.occurred_at)}
+                      </p>
+                      {h.reason && <p className="mt-1">{h.reason}</p>}
+                    </li>
+                  ))}
+                </ol>
+              </CardContent>
+            </Card>
+          </div>
         )}
       </div>
       <AssignDialog

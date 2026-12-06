@@ -11,6 +11,7 @@ import {
   Settings2,
   Sun,
   Users,
+  UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
@@ -69,6 +70,7 @@ const NAV: { heading: string; items: NavItem[] }[] = [
     heading: "Administration",
     items: [
       { to: "/users", label: "Users", icon: Users, roles: ["admin", "technician", "auditor"] },
+      { to: "/teams", label: "Teams", icon: UsersRound, roles: ["admin", "technician", "auditor"] },
       {
         to: "/sla",
         label: "SLA settings",
