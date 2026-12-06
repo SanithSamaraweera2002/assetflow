@@ -82,10 +82,6 @@ class MaintenanceClose:
     cost: Decimal | None
 
 
-_COLS = (
-    "id, asset_id, kind::text AS kind, description, outcome, cost, opened_by, opened_at, "
-    "closed_by, closed_at"
-)
 _OPEN_STATES = {AssetState.IN_STOCK, AssetState.ASSIGNED, AssetState.IN_REPAIR}
 
 
@@ -171,9 +167,11 @@ class MaintenanceService:
                     row = (
                         await uow.session.execute(
                             text(
-                                "INSERT INTO maintenance_records (tenant_id, asset_id, kind, "  # noqa: S608
+                                "INSERT INTO maintenance_records (tenant_id, asset_id, kind, "
                                 "description, opened_by) VALUES (:t, :a, CAST(:k AS "
-                                f"maintenance_kind), :d, :u) RETURNING {_COLS}"
+                                "maintenance_kind), :d, :u) RETURNING id, asset_id, "
+                                "kind::text AS kind, description, outcome, cost, opened_by, "
+                                "opened_at, closed_by, closed_at"
                             ),
                             {
                                 "t": tenant_id,
@@ -233,9 +231,10 @@ class MaintenanceService:
             row = (
                 await uow.session.execute(
                     text(
-                        "UPDATE maintenance_records SET closed_at = now(), closed_by = :u, "  # noqa: S608
+                        "UPDATE maintenance_records SET closed_at = now(), closed_by = :u, "
                         "outcome = :o, cost = :c WHERE id = :i "
-                        f"RETURNING {_COLS}"
+                        "RETURNING id, asset_id, kind::text AS kind, description, outcome, cost, "
+                        "opened_by, opened_at, closed_by, closed_at"
                     ),
                     {
                         "u": actor_id,
@@ -262,7 +261,9 @@ class MaintenanceService:
             rows = (
                 await uow.session.execute(
                     text(
-                        f"SELECT {_COLS} FROM maintenance_records WHERE asset_id = :a "  # noqa: S608
+                        "SELECT id, asset_id, kind::text AS kind, description, outcome, cost, "
+                        "opened_by, opened_at, closed_by, closed_at FROM maintenance_records "
+                        "WHERE asset_id = :a "
                         "ORDER BY opened_at DESC, id DESC LIMIT 100"
                     ),
                     {"a": asset_id},
