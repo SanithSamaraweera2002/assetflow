@@ -29,8 +29,8 @@ STAFF_READ = frozenset({Role.ADMIN, Role.TECHNICIAN, Role.AUDITOR})
 # Written by hand, independent of policy.RULES: the test compares both to the live behaviour.
 EXPECTED: dict[str, frozenset[Role]] = {
     "me_get": ALL,
-    "users_list": READERS,
-    "users_get": READERS,  # plus the record's owner, covered in test_users_api
+    "users_list": STAFF_READ,
+    "users_get": STAFF_READ,  # plus the record's owner, covered in test_users_api
     "users_create": ADMIN,
     "users_update": ADMIN,
     "me_assets": ALL,

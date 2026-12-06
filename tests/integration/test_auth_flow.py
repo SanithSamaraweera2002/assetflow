@@ -180,6 +180,14 @@ async def test_refresh_requires_csrf_header_and_trusted_origin(
     assert good.status_code == 200  # the rejected attempts did not consume the token
 
 
+async def test_refresh_accepts_the_origin_the_page_was_served_from(
+    client: httpx.AsyncClient, tenant: TenantFixture
+) -> None:
+    cookie = refresh_cookie(await login(client, tenant.slug, tenant.admin_email))
+    same_origin = await refresh_with(client, cookie, {"Origin": "http://test"})  # Host is "test"
+    assert same_origin.status_code == 200
+
+
 async def test_refresh_without_cookie_is_401(client: httpx.AsyncClient) -> None:
     response = await client.post("/api/v1/auth/refresh", headers=CSRF)
     assert response.status_code == 401

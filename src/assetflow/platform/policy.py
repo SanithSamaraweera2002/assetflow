@@ -57,8 +57,9 @@ _CAN_RAISE = frozenset({Role.ADMIN, Role.TECHNICIAN, Role.REQUESTER})
 
 RULES: dict[Action, Rule] = {
     Action.ME_READ: Rule(roles=_ALL),
-    Action.USER_LIST: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR})),
-    Action.USER_READ: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR}), owner_allowed=True),
+    # Technicians need the directory to assign assets and tickets to people.
+    Action.USER_LIST: Rule(roles=_STAFF_READ),
+    Action.USER_READ: Rule(roles=_STAFF_READ, owner_allowed=True),
     Action.USER_CREATE: Rule(roles=frozenset({Role.ADMIN}), privileged=True),
     Action.USER_UPDATE: Rule(roles=frozenset({Role.ADMIN}), privileged=True),
     Action.ME_ASSETS: Rule(roles=_ALL),

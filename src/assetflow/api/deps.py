@@ -191,5 +191,6 @@ def csrf_guard(request: Request) -> None:
     if origin is not None:
         parts = urlsplit(origin)
         normalized = f"{parts.scheme}://{parts.netloc}"
-        if normalized not in get_container(request).settings.cors_origins:
+        same_origin = parts.netloc == request.headers.get("host")  # SPA served beside the API
+        if not same_origin and normalized not in get_container(request).settings.cors_origins:
             raise ProblemError(403, "auth.csrf_failed", "Forbidden", "Untrusted origin.")
