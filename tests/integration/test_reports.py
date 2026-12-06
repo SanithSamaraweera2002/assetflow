@@ -195,3 +195,33 @@ async def test_finance_report_is_closed_to_technicians_but_open_to_auditors(
     assert (await get(client, tech, "depreciation")).status_code == 403
     assert (await get(client, auditor, "depreciation")).status_code == 200
     assert (await get(client, tech, "utilisation")).status_code == 200
+
+
+async def test_clock_priority_copy_follows_the_ticket(
+    client: httpx.AsyncClient, tenant: TenantFixture, owner: AsyncEngine
+) -> None:
+    admin = await admin_token(client, tenant)
+    req, _ = await user_token(client, admin, tenant, "requester")
+    ticket = await open_ticket(client, req)
+    async with owner.connect() as conn:
+        first = (
+            await conn.execute(
+                text("SELECT DISTINCT ticket_priority::text FROM sla_clocks WHERE ticket_id = :t"),
+                {"t": ticket["id"]},
+            )
+        ).all()
+    assert [r[0] for r in first] == ["medium"]
+    changed = await client.patch(
+        f"/api/v1/tickets/{ticket['id']}",
+        headers={**bearer(admin), "If-Match": f'"v{ticket["version"]}"'},
+        json={"priority": "critical"},
+    )
+    assert changed.status_code == 200, changed.text
+    async with owner.connect() as conn:
+        after = (
+            await conn.execute(
+                text("SELECT DISTINCT ticket_priority::text FROM sla_clocks WHERE ticket_id = :t"),
+                {"t": ticket["id"]},
+            )
+        ).all()
+    assert [r[0] for r in after] == ["critical"]

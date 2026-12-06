@@ -139,11 +139,10 @@ class ReportService:
     async def sla(self, tenant_id: UUID) -> list[SlaRow]:
         rows = await self._rows(
             tenant_id,
-            "SELECT t.priority::text AS priority, c.target::text AS target, "
-            "count(*)::int AS total, "
-            "count(c.breached_at)::int AS breached FROM sla_clocks c JOIN tickets t "
-            "ON t.id = c.ticket_id WHERE c.state <> 'pending' "
-            "GROUP BY t.priority, c.target ORDER BY t.priority, c.target",
+            "SELECT ticket_priority::text AS priority, target::text AS target, "
+            "count(*)::int AS total, count(breached_at)::int AS breached FROM sla_clocks "
+            "WHERE state <> 'pending' GROUP BY ticket_priority, target "
+            "ORDER BY ticket_priority, target",
         )
         return [
             SlaRow(
