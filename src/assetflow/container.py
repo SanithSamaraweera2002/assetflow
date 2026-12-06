@@ -13,6 +13,7 @@ from assetflow.modules.identity.api import (
     UserService,
 )
 from assetflow.modules.notifications.api import NotificationService
+from assetflow.modules.reporting.api import ReportService
 from assetflow.modules.sla.api import SlaService
 from assetflow.modules.tickets.api import TicketService
 from assetflow.platform.config import Settings
@@ -35,6 +36,7 @@ class Container:
     sla: SlaService
     tickets: TicketService
     notifications: NotificationService
+    reports: ReportService
     tokens: TokenService
     cursors: CursorCodec
     limiter: RateLimiter
@@ -98,6 +100,7 @@ def build_container(settings: Settings, resources: Resources) -> Container:
             user_check=assignee_is_active,
         ),
         notifications=NotificationService(uow_factory=uow_factory, cursors=cursors),
+        reports=ReportService(uow_factory=uow_factory),
         tokens=tokens,
         cursors=cursors,
         limiter=RateLimiter(resources.redis),

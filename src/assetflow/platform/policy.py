@@ -39,6 +39,8 @@ class Action(StrEnum):
     NOTIFICATION_READ = "notification:read"
     SLA_READ = "sla:read"
     SLA_WRITE = "sla:write"
+    REPORT_READ = "report:read"
+    REPORT_FINANCE = "report:finance"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +89,9 @@ RULES: dict[Action, Rule] = {
     Action.NOTIFICATION_READ: Rule(roles=_ALL),
     Action.SLA_READ: Rule(roles=_STAFF_READ),
     Action.SLA_WRITE: Rule(roles=frozenset({Role.ADMIN}), privileged=True),
+    Action.REPORT_READ: Rule(roles=_STAFF_READ),
+    # Cost and book value are finance data: technicians do not need them.
+    Action.REPORT_FINANCE: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR})),
 }
 
 

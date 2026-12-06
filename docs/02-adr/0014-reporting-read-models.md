@@ -20,6 +20,9 @@ Option 3. **Why not option 2:** materialised views do not support row-level secu
 - Depreciation: straight-line, `(cost − salvage) / useful_life_months` per month elapsed, floored at salvage; computed in SQL with the formula covered by property tests against a Python reference.
 - MTTR = mean(`resolved_at − created_at`) in **business seconds** from SLA clocks for consistency with SLA reporting; wall-clock MTTR also exposed.
 
+## Implementation status
+The reports are first shipped as option 1 without the Redis layer: live aggregates run inside the tenant's row-level-security transaction against indexed source tables, and responses carry a content-hash `ETag` (`If-None-Match` returns 304) and `Cache-Control: private, max-age=30`. The summary tables and the refresh job above are the planned step once measurements on large data sets show the live queries missing the latency budget; the endpoints and response shapes do not change when that happens. Depreciation and months-elapsed are implemented once in SQL and once in Python, and a test compares them. Business-hours MTTR is derived from stopped resolution clocks (target minus remaining), so it excludes time spent in `waiting`; wall-clock MTTR is returned beside it.
+
 ## Consequences
 Dashboard reads are single-index lookups (target p95 < 100 ms). Data can be up to ~30 s stale; the UI shows `refreshed_at`.
 

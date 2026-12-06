@@ -66,7 +66,17 @@ TICKET_EXPECTED: dict[str, frozenset[Role]] = {
     "sla_policies_get": STAFF_READ,
     "sla_policies_put": ADMIN,
 }
+REPORT_EXPECTED: dict[str, frozenset[Role]] = {
+    "reports_asset_state_counts": STAFF_READ,
+    "reports_ticket_volume": STAFF_READ,
+    "reports_sla": STAFF_READ,
+    "reports_mttr": STAFF_READ,
+    "reports_warranty_forecast": STAFF_READ,
+    "reports_utilisation": STAFF_READ,
+    "reports_depreciation": READERS,
+}
 EXPECTED.update(TICKET_EXPECTED)
+EXPECTED.update(REPORT_EXPECTED)
 PUBLIC_API_OPERATIONS = {"auth_login", "auth_refresh", "auth_logout", "auth_jwks"}
 
 
@@ -133,6 +143,13 @@ def test_policy_table_matches_the_hand_written_matrix() -> None:
         "sla_calendar_put": Action.SLA_WRITE,
         "sla_policies_get": Action.SLA_READ,
         "sla_policies_put": Action.SLA_WRITE,
+        "reports_asset_state_counts": Action.REPORT_READ,
+        "reports_ticket_volume": Action.REPORT_READ,
+        "reports_sla": Action.REPORT_READ,
+        "reports_mttr": Action.REPORT_READ,
+        "reports_warranty_forecast": Action.REPORT_READ,
+        "reports_utilisation": Action.REPORT_READ,
+        "reports_depreciation": Action.REPORT_FINANCE,
     }
     for operation, action in by_operation.items():
         assert RULES[action].roles == EXPECTED[operation], operation
