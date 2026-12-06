@@ -8,6 +8,9 @@ x-app-env: &app-env
   AF_JWT_PRIVATE_KEY_PEM: ${AF_JWT_PRIVATE_KEY_PEM:?set in .env}
   AF_JWT_ACTIVE_KID: ${AF_JWT_ACTIVE_KID:-dev-1}
   AF_COOKIE_SECURE: ${AF_COOKIE_SECURE:-false}
+  AF_TRIAGE_PROVIDER: ${AF_TRIAGE_PROVIDER:-rules}
+  AF_GEMINI_API_KEY: ${AF_GEMINI_API_KEY:-}
+  AF_GEMINI_MODEL: ${AF_GEMINI_MODEL:-gemini-2.5-flash}
   AF_CORS_ORIGINS: ${AF_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173","http://localhost:8080"]}
 
 services:

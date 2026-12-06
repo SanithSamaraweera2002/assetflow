@@ -354,6 +354,21 @@ class TicketOut(BaseModel):
         return cls.model_validate(view, from_attributes=True)
 
 
+class SuggestionOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    category: TicketCategory
+    priority: TicketPriority
+    assignee_id: UUID | None
+    confidence: float
+    rationale: str
+    source: str
+    fallback_reason: str | None
+    status: str
+    created_at: datetime
+    decided_at: datetime | None
+
+
 class TicketEventOut(BaseModel):
     id: UUID
     from_state: TicketState | None

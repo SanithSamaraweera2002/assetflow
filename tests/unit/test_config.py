@@ -68,3 +68,10 @@ def test_secrets_are_masked_in_repr(make_settings: Callable[..., Settings]) -> N
     rendered = repr(make_settings())
     assert "u:p@" not in rendered
     assert "k" * 48 not in rendered
+
+
+def test_gemini_needs_a_non_blank_key(make_settings: Callable[..., Settings]) -> None:
+    assert make_settings(triage_provider="rules", gemini_api_key="").gemini_api_key is None
+    with pytest.raises(ValueError, match="gemini_api_key"):
+        make_settings(triage_provider="gemini", gemini_api_key="  ")
+    assert make_settings(triage_provider="gemini", gemini_api_key="k").triage_provider == "gemini"

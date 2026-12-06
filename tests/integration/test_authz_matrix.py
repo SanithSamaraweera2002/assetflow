@@ -75,6 +75,12 @@ REPORT_EXPECTED: dict[str, frozenset[Role]] = {
     "reports_utilisation": STAFF_READ,
     "reports_depreciation": READERS,
 }
+TRIAGE_EXPECTED: dict[str, frozenset[Role]] = {
+    "triage_get": STAFF_READ,
+    "triage_accept": STAFF_WRITE,
+    "triage_reject": STAFF_WRITE,
+}
+EXPECTED.update(TRIAGE_EXPECTED)
 EXPECTED.update(TICKET_EXPECTED)
 EXPECTED.update(REPORT_EXPECTED)
 PUBLIC_API_OPERATIONS = {"auth_login", "auth_refresh", "auth_logout", "auth_jwks"}
@@ -150,6 +156,9 @@ def test_policy_table_matches_the_hand_written_matrix() -> None:
         "reports_warranty_forecast": Action.REPORT_READ,
         "reports_utilisation": Action.REPORT_READ,
         "reports_depreciation": Action.REPORT_FINANCE,
+        "triage_get": Action.TRIAGE_READ,
+        "triage_accept": Action.TRIAGE_DECIDE,
+        "triage_reject": Action.TRIAGE_DECIDE,
     }
     for operation, action in by_operation.items():
         assert RULES[action].roles == EXPECTED[operation], operation

@@ -1,0 +1,242 @@
+[
+ {
+  "title": "VPN keeps disconnecting",
+  "description": "VPN drops every ten minutes for me only",
+  "category": "network",
+  "priority": "high"
+ },
+ {
+  "title": "Wifi is very slow in meeting room B",
+  "description": "Video calls lag, minor annoyance",
+  "category": "network",
+  "priority": "medium"
+ },
+ {
+  "title": "Office internet outage",
+  "description": "Everyone on floor 2 has no internet",
+  "category": "network",
+  "priority": "critical"
+ },
+ {
+  "title": "Cannot reach file server",
+  "description": "DNS lookup fails from my laptop, blocked from work",
+  "category": "network",
+  "priority": "high"
+ },
+ {
+  "title": "Ethernet port dead at desk 14",
+  "description": "Switch port seems faulty, using wifi meanwhile",
+  "category": "network",
+  "priority": "medium"
+ },
+ {
+  "title": "Question about guest wifi",
+  "description": "How do I get a guest wifi code for a visitor?",
+  "category": "network",
+  "priority": "low"
+ },
+ {
+  "title": "Firewall blocking a vendor site",
+  "description": "Request to allow access to a supplier portal when you can",
+  "category": "network",
+  "priority": "low"
+ },
+ {
+  "title": "Production network down",
+  "description": "Production VPN outage, all users affected",
+  "category": "network",
+  "priority": "critical"
+ },
+ {
+  "title": "Locked out of my account",
+  "description": "I typed my password wrong and now I am locked out, urgent",
+  "category": "access",
+  "priority": "high"
+ },
+ {
+  "title": "Password reset please",
+  "description": "Request: reset my password when you can",
+  "category": "access",
+  "priority": "low"
+ },
+ {
+  "title": "MFA app lost",
+  "description": "Lost my phone, need new 2FA setup, cannot work",
+  "category": "access",
+  "priority": "high"
+ },
+ {
+  "title": "Need access to the finance share",
+  "description": "Permission request for the finance folder",
+  "category": "access",
+  "priority": "medium"
+ },
+ {
+  "title": "SSO login loop",
+  "description": "Login redirects forever to the sign in page",
+  "category": "access",
+  "priority": "medium"
+ },
+ {
+  "title": "Account breach suspected",
+  "description": "Possible breach, strange login alerts on my account",
+  "category": "access",
+  "priority": "critical"
+ },
+ {
+  "title": "New starter needs accounts",
+  "description": "Please create accounts for a new colleague",
+  "category": "access",
+  "priority": "medium"
+ },
+ {
+  "title": "Question on permission levels",
+  "description": "How do I check which permissions I have?",
+  "category": "access",
+  "priority": "low"
+ },
+ {
+  "title": "Laptop will not boot",
+  "description": "Black screen, battery light blinks, cannot work",
+  "category": "hardware",
+  "priority": "high"
+ },
+ {
+  "title": "Cracked monitor",
+  "description": "Screen cracked, still usable",
+  "category": "hardware",
+  "priority": "medium"
+ },
+ {
+  "title": "Keyboard keys stick",
+  "description": "Minor problem, a few keys stick",
+  "category": "hardware",
+  "priority": "low"
+ },
+ {
+  "title": "Printer jammed",
+  "description": "Paper stuck in the printer on floor 3",
+  "category": "hardware",
+  "priority": "medium"
+ },
+ {
+  "title": "Docking station not charging",
+  "description": "Charger and dock both dead, urgent",
+  "category": "hardware",
+  "priority": "high"
+ },
+ {
+  "title": "Headset request",
+  "description": "Request a new headset when you can",
+  "category": "hardware",
+  "priority": "low"
+ },
+ {
+  "title": "Mouse not working",
+  "description": "Wireless mouse is broken",
+  "category": "hardware",
+  "priority": "medium"
+ },
+ {
+  "title": "Battery swelling",
+  "description": "Laptop battery is swollen and broken, urgent",
+  "category": "hardware",
+  "priority": "high"
+ },
+ {
+  "title": "Install Visio",
+  "description": "Please install Visio on my laptop",
+  "category": "software",
+  "priority": "medium"
+ },
+ {
+  "title": "Excel crashes on open",
+  "description": "Excel crash every time I open the budget file, blocked",
+  "category": "software",
+  "priority": "high"
+ },
+ {
+  "title": "Outlook error 0x800",
+  "description": "Outlook shows an error on startup",
+  "category": "software",
+  "priority": "medium"
+ },
+ {
+  "title": "Question about Teams backgrounds",
+  "description": "How do I change my Teams background?",
+  "category": "software",
+  "priority": "low"
+ },
+ {
+  "title": "Browser update needed",
+  "description": "Please update the browser to the latest version",
+  "category": "software",
+  "priority": "medium"
+ },
+ {
+  "title": "Licence expired for design tool",
+  "description": "The design app licence expired, cannot work",
+  "category": "software",
+  "priority": "high"
+ },
+ {
+  "title": "Slow application",
+  "description": "The CRM app is slow in the afternoons, minor",
+  "category": "software",
+  "priority": "low"
+ },
+ {
+  "title": "Payroll app down in production",
+  "description": "Payroll app outage for all users in production",
+  "category": "software",
+  "priority": "critical"
+ },
+ {
+  "title": "Desk move",
+  "description": "I am moving desks next week, nothing needed",
+  "category": "other",
+  "priority": "medium"
+ },
+ {
+  "title": "Question about the visitor policy",
+  "description": "Question: where can I find the policy?",
+  "category": "other",
+  "priority": "low"
+ },
+ {
+  "title": "Feedback on the new portal",
+  "description": "Just some feedback, nice to have a dark mode",
+  "category": "other",
+  "priority": "low"
+ },
+ {
+  "title": "Meeting room booking",
+  "description": "How do I book the large room?",
+  "category": "other",
+  "priority": "low"
+ },
+ {
+  "title": "Parking pass",
+  "description": "Need a parking pass for next month",
+  "category": "other",
+  "priority": "medium"
+ },
+ {
+  "title": "Office plants",
+  "description": "Could we get some plants? nice to have",
+  "category": "other",
+  "priority": "low"
+ },
+ {
+  "title": "Building access card",
+  "description": "My card is not opening the door",
+  "category": "other",
+  "priority": "medium"
+ },
+ {
+  "title": "Fire drill notice",
+  "description": "Information about the fire drill",
+  "category": "other",
+  "priority": "medium"
+ }
+]

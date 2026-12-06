@@ -54,6 +54,14 @@ class Settings(BaseSettings):
     argon2_parallelism: int = Field(default=4, ge=1, le=16)
     hash_concurrency: int = Field(default=4, ge=1, le=64)
 
+    # Ticket triage. Without a key the keyword rules are used; the key is never logged.
+    triage_provider: Literal["rules", "gemini"] = "rules"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-2.5-flash", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    triage_confidence_threshold: float = Field(default=0.75, ge=0, le=1)
+    triage_timeout_s: float = Field(default=15.0, gt=0, le=60)
+    triage_min_interval_s: float = Field(default=4.0, ge=0, le=60)  # 15 requests a minute
+
     @field_validator("database_url", "migration_database_url")
     @classmethod
     def _check_database_url(cls, value: SecretStr | None) -> SecretStr | None:
@@ -105,6 +113,17 @@ class Settings(BaseSettings):
                     "each origin must look like https://host[:port] (no wildcard, no path)"
                 )
         return [origin.rstrip("/") for origin in value]
+
+    @field_validator("gemini_api_key")
+    @classmethod
+    def _blank_key_is_none(cls, value: SecretStr | None) -> SecretStr | None:
+        return value if value is not None and value.get_secret_value().strip() else None
+
+    @model_validator(mode="after")
+    def _check_triage(self) -> "Settings":
+        if self.triage_provider == "gemini" and self.gemini_api_key is None:
+            raise ValueError("gemini_api_key is required when triage_provider is gemini")
+        return self
 
     @model_validator(mode="after")
     def _check_prod(self) -> "Settings":

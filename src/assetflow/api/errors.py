@@ -29,6 +29,7 @@ from assetflow.modules.tickets.api import (
     TicketClosedError,
     TransitionNotPermittedError,
 )
+from assetflow.modules.triage.api import AlreadyDecidedError
 from assetflow.platform.errors import problem_response
 from assetflow.platform.idempotency import IdempotencyInProgressError, IdempotencyKeyReuseError
 from assetflow.platform.pagination import InvalidCursorError
@@ -221,6 +222,14 @@ def install_domain_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(FieldForbiddenError, _field_forbidden)
     app.add_exception_handler(InvalidReferenceError, _invalid_reference)
     app.add_exception_handler(CalendarError, _invalid_sla_configuration)
+    app.add_exception_handler(
+        AlreadyDecidedError,
+        _conflict(
+            "triage.already_decided",
+            "Suggestion already decided",
+            "This suggestion was already accepted or rejected.",
+        ),
+    )
     app.add_exception_handler(
         TransitionNotPermittedError,
         _status(

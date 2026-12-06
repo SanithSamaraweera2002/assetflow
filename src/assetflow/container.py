@@ -16,6 +16,7 @@ from assetflow.modules.notifications.api import NotificationService
 from assetflow.modules.reporting.api import ReportService
 from assetflow.modules.sla.api import SlaService
 from assetflow.modules.tickets.api import TicketService
+from assetflow.modules.triage.api import GeminiProvider, TriageProvider, TriageService
 from assetflow.platform.config import Settings
 from assetflow.platform.db.uow import UowFactory, make_uow_factory
 from assetflow.platform.pagination import CursorCodec
@@ -37,6 +38,7 @@ class Container:
     tickets: TicketService
     notifications: NotificationService
     reports: ReportService
+    triage: TriageService
     tokens: TokenService
     cursors: CursorCodec
     limiter: RateLimiter
@@ -75,6 +77,14 @@ def build_container(settings: Settings, resources: Resources) -> Container:
         return user.is_active and user.role in (Role.ADMIN, Role.TECHNICIAN)
 
     sla = SlaService(uow_factory=uow_factory)
+    provider: TriageProvider | None = None
+    if settings.triage_provider == "gemini" and settings.gemini_api_key is not None:
+        provider = GeminiProvider(
+            api_key=settings.gemini_api_key.get_secret_value(),
+            model=settings.gemini_model,
+            timeout_s=settings.triage_timeout_s,
+            min_interval_s=settings.triage_min_interval_s,
+        )
     return Container(
         settings=settings,
         resources=resources,
@@ -101,6 +111,11 @@ def build_container(settings: Settings, resources: Resources) -> Container:
         ),
         notifications=NotificationService(uow_factory=uow_factory, cursors=cursors),
         reports=ReportService(uow_factory=uow_factory),
+        triage=TriageService(
+            uow_factory=uow_factory,
+            provider=provider,
+            confidence_threshold=settings.triage_confidence_threshold,
+        ),
         tokens=tokens,
         cursors=cursors,
         limiter=RateLimiter(resources.redis),

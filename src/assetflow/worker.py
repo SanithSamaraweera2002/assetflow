@@ -89,10 +89,24 @@ async def deliver(event_id: UUID, tenant_id: UUID) -> bool:
     return True
 
 
+async def triage_new_ticket(event_id: UUID, tenant_id: UUID) -> bool:
+    """Propose a classification for a newly created ticket (never blocks ticket creation)."""
+    async with container().uow_factory(tenant_id) as uow:
+        row = (
+            await uow.session.execute(
+                text("SELECT type, payload FROM outbox_events WHERE id = :e"), {"e": event_id}
+            )
+        ).one()
+    if row.type != "ticket.created":
+        return False
+    return await container().triage.suggest(tenant_id, UUID(row.payload["ticket_id"]), event_id)
+
+
 def register(app: App) -> None:
     @app.task(name="deliver_event", retry=JitteredBackoff())
     async def deliver_event(event_id: str, tenant_id: str) -> None:
         handled = await deliver(UUID(event_id), UUID(tenant_id))
+        await triage_new_ticket(UUID(event_id), UUID(tenant_id))
         log.info("event_delivered", event_id=event_id, first_delivery=handled)
 
 
@@ -155,4 +169,5 @@ async def run(settings: Settings | None = None) -> None:
         for task in background:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        await container().triage.aclose()
         await close_resources(resources)

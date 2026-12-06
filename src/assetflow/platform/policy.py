@@ -41,6 +41,8 @@ class Action(StrEnum):
     SLA_WRITE = "sla:write"
     REPORT_READ = "report:read"
     REPORT_FINANCE = "report:finance"
+    TRIAGE_READ = "triage:read"
+    TRIAGE_DECIDE = "triage:decide"
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +95,9 @@ RULES: dict[Action, Rule] = {
     Action.REPORT_READ: Rule(roles=_STAFF_READ),
     # Cost and book value are finance data: technicians do not need them.
     Action.REPORT_FINANCE: Rule(roles=frozenset({Role.ADMIN, Role.AUDITOR})),
+    Action.TRIAGE_READ: Rule(roles=_STAFF_READ),
+    # Accepting applies the suggestion to the ticket, so it needs the same right as editing it.
+    Action.TRIAGE_DECIDE: Rule(roles=_STAFF_WRITE, privileged=True),
 }
 
 
